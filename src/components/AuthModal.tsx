@@ -1,12 +1,14 @@
 import React, { useState } from 'react';
 import { supabase, isSupabaseConfigured } from '../lib/supabase';
-import { X, Mail, Lock, CheckCircle2, ShieldCheck, Sparkles } from 'lucide-react';
+import { X, Mail, Lock, CheckCircle2, ShieldCheck, Sparkles, ArrowLeft, KeyRound } from 'lucide-react';
+
+export type AuthModalMode = 'login' | 'signup' | 'forgot' | 'update_password';
 
 interface AuthModalProps {
   isOpen: boolean;
   onClose: () => void;
   onAuthSuccess: (userEmail: string) => void;
-  initialMode?: 'login' | 'signup';
+  initialMode?: AuthModalMode;
 }
 
 export const AuthModal: React.FC<AuthModalProps> = ({
@@ -15,9 +17,10 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   onAuthSuccess,
   initialMode = 'signup',
 }) => {
-  const [mode, setMode] = useState<'login' | 'signup'>(initialMode);
+  const [mode, setMode] = useState<AuthModalMode>(initialMode);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
   const [isLoading, setIsLoading] = useState(false);
   const [message, setMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
@@ -25,10 +28,17 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     if (isOpen) {
       setMode(initialMode);
       setMessage(null);
+      setPassword('');
+      setConfirmPassword('');
     }
   }, [isOpen, initialMode]);
 
   if (!isOpen) return null;
+
+  const switchMode = (nextMode: AuthModalMode) => {
+    setMode(nextMode);
+    setMessage(null);
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -36,8 +46,72 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     setMessage(null);
 
     try {
+      // 1. Demande d'envoi d'email de réinitialisation
+      if (mode === 'forgot') {
+        const cleanEmail = email.trim().toLowerCase();
+        if (!cleanEmail) {
+          throw new Error('Veuillez saisir votre adresse email professionnelle.');
+        }
+
+        if (!isSupabaseConfigured || !supabase) {
+          setMessage({
+            type: 'success',
+            text: 'Mode démo : un lien de réinitialisation aurait été envoyé à cette adresse.',
+          });
+          return;
+        }
+
+        const redirectTo = `${window.location.origin}/?reset=1`;
+        const { error } = await supabase.auth.resetPasswordForEmail(cleanEmail, {
+          redirectTo,
+        });
+        if (error) throw error;
+
+        setMessage({
+          type: 'success',
+          text: 'Email envoyé ! Cliquez sur le lien reçu dans votre boîte mail (vérifiez aussi vos indésirables) pour choisir un nouveau mot de passe.',
+        });
+        return;
+      }
+
+      // 2. Enregistrement du nouveau mot de passe après clic sur le lien reçu par mail
+      if (mode === 'update_password') {
+        if (password.length < 6) {
+          throw new Error('Le nouveau mot de passe doit contenir au moins 6 caractères.');
+        }
+        if (password !== confirmPassword) {
+          throw new Error('Les deux mots de passe ne correspondent pas.');
+        }
+
+        if (!isSupabaseConfigured || !supabase) {
+          setMessage({
+            type: 'success',
+            text: 'Mot de passe mis à jour !',
+          });
+          setTimeout(() => onClose(), 800);
+          return;
+        }
+
+        const { data, error } = await supabase.auth.updateUser({ password });
+        if (error) throw error;
+
+        if (typeof window !== 'undefined') {
+          window.history.replaceState({}, '', window.location.pathname);
+        }
+
+        setMessage({
+          type: 'success',
+          text: 'Votre nouveau mot de passe est enregistré ! Connexion en cours...',
+        });
+        setTimeout(() => {
+          onAuthSuccess(data.user?.email || email);
+          onClose();
+        }, 900);
+        return;
+      }
+
+      // 3. Mode local de démonstration sans Supabase configuré
       if (!isSupabaseConfigured || !supabase) {
-        // Mode local de démonstration sans Supabase configuré
         setTimeout(() => {
           setIsLoading(false);
           setMessage({
@@ -52,9 +126,10 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         return;
       }
 
+      // 4. Inscription ou Connexion classique
       if (mode === 'signup') {
         const { error } = await supabase.auth.signUp({
-          email,
+          email: email.trim().toLowerCase(),
           password,
         });
         if (error) throw error;
@@ -63,12 +138,12 @@ export const AuthModal: React.FC<AuthModalProps> = ({
           text: 'Compte créé avec succès ! Vous êtes connecté.',
         });
         setTimeout(() => {
-          onAuthSuccess(email);
+          onAuthSuccess(email.trim().toLowerCase());
           onClose();
         }, 800);
       } else {
         const { error } = await supabase.auth.signInWithPassword({
-          email,
+          email: email.trim().toLowerCase(),
           password,
         });
         if (error) throw error;
@@ -77,19 +152,39 @@ export const AuthModal: React.FC<AuthModalProps> = ({
           text: 'Ravi de vous revoir ! Connexion réussie.',
         });
         setTimeout(() => {
-          onAuthSuccess(email);
+          onAuthSuccess(email.trim().toLowerCase());
           onClose();
         }, 800);
       }
     } catch (err: any) {
+      const rawMsg = String(err?.message || '');
+      const friendlyMsg = rawMsg.toLowerCase().includes('invalid login credentials')
+        ? 'Email ou mot de passe incorrect.'
+        : rawMsg || "Une erreur est survenue lors de l'authentification.";
       setMessage({
         type: 'error',
-        text: err.message || "Une erreur est survenue lors de l'authentification.",
+        text: friendlyMsg,
       });
     } finally {
       setIsLoading(false);
     }
   };
+
+  const headerTitle =
+    mode === 'signup'
+      ? 'Créer un Compte Artisan'
+      : mode === 'forgot'
+      ? 'Mot de passe oublié'
+      : mode === 'update_password'
+      ? 'Nouveau mot de passe'
+      : 'Connexion Espace Pro';
+
+  const headerSubtitle =
+    mode === 'forgot'
+      ? 'Récupération sécurisée par email'
+      : mode === 'update_password'
+      ? 'Choisissez votre nouveau mot de passe'
+      : 'Synchronisation Cloud sécurisée';
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-950/90 backdrop-blur-md animate-in fade-in duration-200">
@@ -98,13 +193,15 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         <div className="p-5 bg-gradient-to-r from-slate-900 via-slate-850 to-slate-900 border-b border-slate-800 flex items-center justify-between">
           <div className="flex items-center gap-2">
             <div className="p-2 bg-amber-500/20 text-amber-400 rounded-xl">
-              <ShieldCheck className="w-5 h-5" />
+              {mode === 'forgot' || mode === 'update_password' ? (
+                <KeyRound className="w-5 h-5" />
+              ) : (
+                <ShieldCheck className="w-5 h-5" />
+              )}
             </div>
             <div>
-              <h3 className="font-bold text-white text-sm">
-                {mode === 'signup' ? 'Créer un Compte Artisan' : 'Connexion Espace Pro'}
-              </h3>
-              <p className="text-[10px] text-slate-400">Synchronisation Cloud sécurisée</p>
+              <h3 className="font-bold text-white text-sm">{headerTitle}</h3>
+              <p className="text-[10px] text-slate-400">{headerSubtitle}</p>
             </div>
           </div>
           <button
@@ -126,63 +223,128 @@ export const AuthModal: React.FC<AuthModalProps> = ({
             </div>
           )}
 
+          {mode === 'forgot' && !message && (
+            <p className="text-xs text-slate-300 leading-relaxed">
+              Saisissez l'adresse email de votre compte : nous vous envoyons immédiatement un lien sécurisé pour réinitialiser votre mot de passe.
+            </p>
+          )}
+
           {message && (
             <div
-              className={`p-3 rounded-xl text-xs flex items-center gap-2 ${
+              className={`p-3 rounded-xl text-xs flex items-start gap-2 leading-relaxed ${
                 message.type === 'success'
-                  ? 'bg-emerald-500/10 border border-emerald-500/30 text-emerald-400'
-                  : 'bg-rose-500/10 border border-rose-500/30 text-rose-400'
+                  ? 'bg-emerald-500/10 border border-emerald-500/30 text-emerald-300'
+                  : 'bg-rose-500/10 border border-rose-500/30 text-rose-300'
               }`}
             >
-              {message.type === 'success' && <CheckCircle2 className="w-4 h-4 shrink-0" />}
+              {message.type === 'success' && <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />}
               <span>{message.text}</span>
             </div>
           )}
 
           <form onSubmit={handleSubmit} className="space-y-3">
-            <div>
-              <label className="text-[11px] font-medium text-slate-400 block mb-1">
-                Adresse Email Professionnelle
-              </label>
-              <div className="relative">
-                <Mail className="w-4 h-4 absolute left-3 top-2.5 text-slate-500" />
-                <input
-                  type="email"
-                  placeholder="contact@artisan-btp.fr"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  className="w-full bg-slate-950 border border-slate-700 rounded-xl pl-9 pr-3 py-2 text-xs text-white focus:border-amber-400 outline-none"
-                  required
-                />
+            {mode !== 'update_password' && (
+              <div>
+                <label className="text-[11px] font-medium text-slate-400 block mb-1">
+                  Adresse Email Professionnelle
+                </label>
+                <div className="relative">
+                  <Mail className="w-4 h-4 absolute left-3 top-2.5 text-slate-500" />
+                  <input
+                    type="email"
+                    placeholder="contact@artisan-btp.fr"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    className="w-full bg-slate-950 border border-slate-700 rounded-xl pl-9 pr-3 py-2 text-xs text-white focus:border-amber-400 outline-none"
+                    required
+                  />
+                </div>
               </div>
-            </div>
+            )}
 
-            <div>
-              <label className="text-[11px] font-medium text-slate-400 block mb-1">
-                Mot de Passe
-              </label>
-              <div className="relative">
-                <Lock className="w-4 h-4 absolute left-3 top-2.5 text-slate-500" />
-                <input
-                  type="password"
-                  placeholder="••••••••"
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  className="w-full bg-slate-950 border border-slate-700 rounded-xl pl-9 pr-3 py-2 text-xs text-white focus:border-amber-400 outline-none"
-                  required
-                />
+            {(mode === 'login' || mode === 'signup') && (
+              <div>
+                <div className="flex items-center justify-between mb-1">
+                  <label className="text-[11px] font-medium text-slate-400">
+                    Mot de Passe
+                  </label>
+                  {mode === 'login' && (
+                    <button
+                      type="button"
+                      onClick={() => switchMode('forgot')}
+                      className="text-[11px] font-semibold text-amber-400 hover:text-amber-300 hover:underline transition"
+                    >
+                      Mot de passe oublié ?
+                    </button>
+                  )}
+                </div>
+                <div className="relative">
+                  <Lock className="w-4 h-4 absolute left-3 top-2.5 text-slate-500" />
+                  <input
+                    type="password"
+                    placeholder="••••••••"
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    className="w-full bg-slate-950 border border-slate-700 rounded-xl pl-9 pr-3 py-2 text-xs text-white focus:border-amber-400 outline-none"
+                    required
+                  />
+                </div>
               </div>
-            </div>
+            )}
+
+            {mode === 'update_password' && (
+              <>
+                <div>
+                  <label className="text-[11px] font-medium text-slate-400 block mb-1">
+                    Nouveau mot de passe (min. 6 caractères)
+                  </label>
+                  <div className="relative">
+                    <Lock className="w-4 h-4 absolute left-3 top-2.5 text-slate-500" />
+                    <input
+                      type="password"
+                      placeholder="••••••••"
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                      minLength={6}
+                      className="w-full bg-slate-950 border border-slate-700 rounded-xl pl-9 pr-3 py-2 text-xs text-white focus:border-amber-400 outline-none"
+                      required
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="text-[11px] font-medium text-slate-400 block mb-1">
+                    Confirmer le nouveau mot de passe
+                  </label>
+                  <div className="relative">
+                    <Lock className="w-4 h-4 absolute left-3 top-2.5 text-slate-500" />
+                    <input
+                      type="password"
+                      placeholder="••••••••"
+                      value={confirmPassword}
+                      onChange={(e) => setConfirmPassword(e.target.value)}
+                      minLength={6}
+                      className="w-full bg-slate-950 border border-slate-700 rounded-xl pl-9 pr-3 py-2 text-xs text-white focus:border-amber-400 outline-none"
+                      required
+                    />
+                  </div>
+                </div>
+              </>
+            )}
 
             <button
               type="submit"
               disabled={isLoading}
-              className="w-full py-3 bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-400 hover:to-amber-500 text-slate-950 font-black text-xs rounded-xl shadow-lg glow-amber transition flex items-center justify-center gap-2"
+              className="w-full py-3 bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-400 hover:to-amber-500 text-slate-950 font-black text-xs rounded-xl shadow-lg glow-amber transition flex items-center justify-center gap-2 disabled:opacity-60"
             >
               {isLoading
                 ? 'Chargement...'
                 : mode === 'signup'
                 ? 'Démarrer mon essai 14 jours'
+                : mode === 'forgot'
+                ? 'Envoyer le lien de réinitialisation'
+                : mode === 'update_password'
+                ? 'Enregistrer mon nouveau mot de passe'
                 : 'Se connecter'}
             </button>
           </form>
@@ -194,23 +356,32 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                 Déjà un compte ?{' '}
                 <button
                   type="button"
-                  onClick={() => setMode('login')}
+                  onClick={() => switchMode('login')}
                   className="text-amber-400 font-bold hover:underline"
                 >
                   Se connecter
                 </button>
               </p>
-            ) : (
+            ) : mode === 'login' ? (
               <p>
                 Pas encore de compte ?{' '}
                 <button
                   type="button"
-                  onClick={() => setMode('signup')}
+                  onClick={() => switchMode('signup')}
                   className="text-amber-400 font-bold hover:underline"
                 >
                   Créer un compte
                 </button>
               </p>
+            ) : (
+              <button
+                type="button"
+                onClick={() => switchMode('login')}
+                className="inline-flex items-center gap-1.5 text-amber-400 font-bold hover:underline"
+              >
+                <ArrowLeft className="w-3.5 h-3.5" />
+                Retour à la connexion
+              </button>
             )}
           </div>
         </div>

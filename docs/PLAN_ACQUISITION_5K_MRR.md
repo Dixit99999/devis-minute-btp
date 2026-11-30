@@ -35,7 +35,7 @@ Les artisans du BTP ne répondent pas aux emails froids et ne sont pas sur Linke
 ---
 
 ### 📱 La Démo Live "Effet WAOUH" (30 secondes)
-1. **Ouvrir l'application sur votre smartphone** : `https://devis-minute-btp.vercel.app/`
+1. **Ouvrir l'application sur votre smartphone** : `https://devis.graffias.fr/`
 2. **Appuyer sur le micro (Dictée Vocale IA)** :
    *« Remplacement chauffe-eau 250 litres blindé, 3 heures de main d'oeuvre et forfait déplacement, acompte 30% »*.
 3. **Montrer l'écran instantanément rempli** : Le prix, la TVA à 10%, l'acompte de 30% et le montant TTC sont calculés.
@@ -68,7 +68,7 @@ On a conçu une appli mobile simple pour les dépanneurs :
 👉 Vous encaissez l'acompte de 30% par CB / Apple Pay avant d'attaquer les travaux
 
 Testez la démo en 1 clic sans rien installer (14 jours offerts) :
-https://devis-minute-btp.vercel.app/
+https://devis.graffias.fr/
 
 Bonne journée et bon courage sur vos chantiers !
 Maxence — Devis Minute BTP (06 XX XX XX XX)
@@ -91,7 +91,7 @@ Avec Devis Minute BTP :
 3. Export automatique pour votre expert-comptable en fin de mois (Sage/Pennylane/Excel)
 
 Essayez gratuitement sur votre téléphone :
-👉 https://devis-minute-btp.vercel.app/
+👉 https://devis.graffias.fr/
 
 Si vous voulez, envoyez-moi votre tarif habituel et je vous configure votre catalogue sur-mesure gratuitement aujourd'hui.
 ```

@@ -13,7 +13,7 @@ import { SignaturePad } from './components/SignaturePad';
 import { QuotePDFModal } from './components/QuotePDFModal';
 import { PaymentModal } from './components/PaymentModal';
 import { OnboardingModal } from './components/OnboardingModal';
-import { AuthModal } from './components/AuthModal';
+import { AuthModal, type AuthModalMode } from './components/AuthModal';
 import { SubscriptionModal } from './components/SubscriptionModal';
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { InstallPwaModal } from './components/InstallPwaModal';
@@ -92,10 +92,20 @@ export function App() {
     return saved ? Number(saved) : null;
   });
 
-  const [authModalMode, setAuthModalMode] = useState<'login' | 'signup'>('signup');
+  const [authModalMode, setAuthModalMode] = useState<AuthModalMode>('signup');
 
   // Synchronisation avec Supabase Auth & Cloud Database
   useEffect(() => {
+    const isRecoveryReturn =
+      typeof window !== 'undefined' &&
+      (new URLSearchParams(window.location.search).get('reset') === '1' ||
+        window.location.hash.includes('type=recovery'));
+
+    if (isRecoveryReturn) {
+      setAuthModalMode('update_password');
+      setShowAuthModal(true);
+    }
+
     if (isSupabaseConfigured && supabase) {
       supabase.auth.getSession().then(({ data: { session } }) => {
         if (session?.user) {
@@ -113,7 +123,11 @@ export function App() {
         }
       });
 
-      const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
+      const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
+        if (event === 'PASSWORD_RECOVERY') {
+          setAuthModalMode('update_password');
+          setShowAuthModal(true);
+        }
         if (session?.user) {
           setUserId(session.user.id);
           setUserEmail(session.user.email || null);
