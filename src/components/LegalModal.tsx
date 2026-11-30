@@ -94,7 +94,7 @@ export const LegalModal: React.FC<LegalModalProps> = ({
                   1. Éditeur de l'Application SaaS
                 </h4>
                 <p>
-                  L'application web et mobile <strong>Devis Minute BTP</strong> (accessible via <em>https://devis-minute-btp.vercel.app</em>) est éditée par :
+                  L'application web et mobile <strong>Devis Minute BTP</strong> (accessible via <em>https://devis.graffias.fr</em>) est éditée par :
                 </p>
                 <div className="bg-slate-950/60 p-4 rounded-xl border border-slate-800 space-y-1 font-mono text-[11px]">
                   <p><strong className="text-slate-200">Éditeur :</strong> Devis Minute BTP</p>

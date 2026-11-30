@@ -54,7 +54,7 @@ export const ShareModal: React.FC<ShareModalProps> = ({
 
   const liveSignUrl = typeof window !== 'undefined'
     ? `${window.location.origin}/?sign=${quote.id}`
-    : `https://devis-minute-btp.vercel.app/?sign=${quote.id}`;
+    : `https://devis.graffias.fr/?sign=${quote.id}`;
 
   // 1. GÉNÉRATION DU DEVIS COMPLET INTÉGRAL (Ligne par ligne)
   const generateDetailedText = () => {

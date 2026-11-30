@@ -40,7 +40,7 @@ export function formatPhoneForWhatsApp(phone: string): string {
  * Génère l'URL publique de consultation et de signature pour le client
  */
 export function getPublicQuoteUrl(tokenOrId: string, baseUrl?: string): string {
-  const origin = baseUrl || (typeof window !== 'undefined' ? window.location.origin : 'https://devis-minute-btp.vercel.app');
+  const origin = baseUrl || (typeof window !== 'undefined' ? window.location.origin : 'https://devis.graffias.fr');
   return `${origin}/?signToken=${tokenOrId}`;
 }
 
