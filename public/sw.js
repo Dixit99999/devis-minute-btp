@@ -1,4 +1,4 @@
-const CACHE_NAME = 'devis-minute-v12';
+const CACHE_NAME = 'devis-minute-v13';
 const STATIC_ASSETS = [
   '/',
   '/index.html',
@@ -34,10 +34,16 @@ self.addEventListener('activate', (event) => {
 
 // Interception des requêtes réseau : Stratégie Stale-While-Revalidate / Network First avec fallback
 self.addEventListener('fetch', (event) => {
+  const url = new URL(event.request.url);
+
+  // Ne JAMAIS mettre en cache les endpoints Serverless /api/ (strictement network-only)
+  if (url.pathname.startsWith('/api/')) {
+    return;
+  }
+
   if (event.request.method !== 'GET') return;
 
   // Ignorer les requêtes d'analytics ou API distantes Stripe/Supabase si hors ligne
-  const url = new URL(event.request.url);
   if (url.origin !== self.location.origin && !url.hostname.includes('fonts.googleapis.com') && !url.hostname.includes('fonts.gstatic.com')) {
     return;
   }

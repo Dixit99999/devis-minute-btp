@@ -56,6 +56,8 @@ import {
   Receipt,
   CheckCircle2,
   X,
+  Loader2,
+  Pause,
 } from 'lucide-react';
 import confetti from 'canvas-confetti';
 
@@ -85,6 +87,8 @@ export const QuickQuoteEditor: React.FC<QuickQuoteEditorProps> = ({
   const [activeTab, setActiveTab] = useState<'editor' | 'catalog'>('editor');
   const [selectedTrade, setSelectedTrade] = useState<string>('all');
   const [isRecording, setIsRecording] = useState(false);
+  const [isDictationPanelOpen, setIsDictationPanelOpen] = useState(false);
+  const [isAnalyzingVoice, setIsAnalyzingVoice] = useState(false);
   const [accumulatedTranscript, setAccumulatedTranscript] = useState('');
   const [liveInterim, setLiveInterim] = useState('');
   const [voiceHint, setVoiceHint] = useState<string | null>(null);
@@ -93,7 +97,10 @@ export const QuickQuoteEditor: React.FC<QuickQuoteEditorProps> = ({
 
   const recognitionRef = useRef<any>(null);
   const isRecordingRef = useRef(false);
+  const isAnalyzingRef = useRef(false);
+  const sessionBaseTranscriptRef = useRef('');
   const fullTranscriptRef = useRef('');
+  const liveInterimRef = useRef('');
 
   // Nettoyage de l'instance SpeechRecognition en cas de démontage
   useEffect(() => {
@@ -285,9 +292,227 @@ export const QuickQuoteEditor: React.FC<QuickQuoteEditorProps> = ({
     updateCalculation(newItems);
   };
 
-  // Reconnaissance vocale Web Speech API en mode continu (Bouton ON / OFF)
-  // L'artisan enclenche (ON), parle librement tout son devis, puis coupe (OFF) pour dispatcher
-  const toggleContinuousDictation = () => {
+  // Arrête uniquement la captation micro sans déclencher l'analyse (utile pour pause/édition)
+  const stopMicrophoneOnly = () => {
+    isRecordingRef.current = false;
+    setIsRecording(false);
+    try {
+      if (recognitionRef.current) {
+        recognitionRef.current.onend = null;
+        recognitionRef.current.onresult = null;
+        recognitionRef.current.stop();
+      }
+    } catch (e) {
+      console.warn('Erreur stop recognition:', e);
+    }
+
+    const mergedNow = liveInterimRef.current.trim()
+      ? mergeOverlappingTranscripts(fullTranscriptRef.current, liveInterimRef.current.trim())
+      : fullTranscriptRef.current.trim();
+
+    fullTranscriptRef.current = mergedNow;
+    sessionBaseTranscriptRef.current = mergedNow;
+    liveInterimRef.current = '';
+    setAccumulatedTranscript(mergedNow);
+    setLiveInterim('');
+    return mergedNow;
+  };
+
+  // Applique les résultats (Gemini 2.5 Flash ou secours local voiceParser.ts) de façon atomique et anti-doublon
+  const applyParsedVoiceResult = (parsed: {
+    items: Array<
+      Partial<QuoteItem> & {
+        action?: 'add' | 'update';
+        targetId?: string | null;
+      }
+    >;
+    discount?: { discountType: 'percent' | 'fixed'; value: number } | null;
+    depositPercent?: number | null;
+    client?: { name?: string | null; address?: string | null; phone?: string | null } | null;
+    summary?: string;
+  }) => {
+    let nextItems = [...quote.items];
+    const nowStamp = Date.now();
+
+    if (Array.isArray(parsed.items) && parsed.items.length > 0) {
+      parsed.items.forEach((rawItem, idx) => {
+        const qty = rawItem.quantity && rawItem.quantity > 0 ? rawItem.quantity : 1;
+        const unitPrice =
+          rawItem.unitPriceHT !== undefined && rawItem.unitPriceHT >= 0
+            ? rawItem.unitPriceHT
+            : artisan.defaultHourlyRate || 60;
+        const normalizedRoom = getNormalizedRoom(rawItem.room);
+        const roomValue = normalizedRoom || undefined;
+        const designation = (rawItem.designation || 'Prestation chantier').trim();
+        const unit = (rawItem.unit as QuoteItem['unit']) || 'forfait';
+        const vatRate = (rawItem.vatRate !== undefined ? rawItem.vatRate : 10) as VatRate;
+        const category = (rawItem.category as QuoteItem['category']) || 'forfait';
+
+        // 1. Mise à jour d'une ligne existante identifiée par Gemini
+        if (rawItem.action === 'update' && rawItem.targetId) {
+          const targetIndex = nextItems.findIndex((existing) => existing.id === rawItem.targetId);
+          if (targetIndex >= 0) {
+            const existing = nextItems[targetIndex];
+            nextItems[targetIndex] = {
+              ...existing,
+              designation,
+              category,
+              quantity: qty,
+              unit,
+              unitPriceHT: unitPrice,
+              costPriceHT: existing.costPriceHT ?? unitPrice * 0.4,
+              vatRate,
+              room: roomValue,
+              totalHT: Math.round(qty * unitPrice * 100) / 100,
+            };
+            return;
+          }
+        }
+
+        // 2. Anti-doublon : fusionner si prestation strictement identique dans la même zone (ou toutes deux sans zone)
+        const duplicateIdx = nextItems.findIndex(
+          (existing) =>
+            existing.designation.trim().toLowerCase() === designation.toLowerCase() &&
+            getNormalizedRoom(existing.room).toLowerCase() === (roomValue || '').toLowerCase() &&
+            existing.unit === unit &&
+            existing.unitPriceHT === unitPrice &&
+            existing.vatRate === vatRate
+        );
+
+        if (duplicateIdx >= 0) {
+          const existing = nextItems[duplicateIdx];
+          const mergedQty = Math.round(((existing.quantity || 0) + qty) * 100) / 100;
+          nextItems[duplicateIdx] = {
+            ...existing,
+            quantity: mergedQty,
+            totalHT: Math.round(mergedQty * existing.unitPriceHT * 100) / 100,
+          };
+          return;
+        }
+
+        // 3. Ajout d'une nouvelle ligne
+        nextItems.push({
+          id: `voice-${nowStamp}-${idx}`,
+          designation,
+          category,
+          quantity: qty,
+          unit,
+          unitPriceHT: unitPrice,
+          costPriceHT: Math.round(unitPrice * 0.4 * 100) / 100,
+          vatRate,
+          room: roomValue,
+          totalHT: Math.round(qty * unitPrice * 100) / 100,
+        });
+      });
+    }
+
+    const nextDiscountType = parsed.discount ? parsed.discount.discountType : quote.discountType || 'percent';
+    const nextDiscountVal = parsed.discount ? parsed.discount.value : quote.discountValue || 0;
+    const nextDeposit =
+      parsed.depositPercent !== undefined && parsed.depositPercent !== null
+        ? parsed.depositPercent
+        : quote.depositPercent;
+
+    const nextClient: ClientInfo = {
+      ...quote.client,
+      name: parsed.client?.name ? parsed.client.name : quote.client.name,
+      address: parsed.client?.address ? parsed.client.address : quote.client.address,
+      phone: parsed.client?.phone ? parsed.client.phone : quote.client.phone,
+    };
+
+    const totals = calculateTotals(nextItems, nextDeposit, nextDiscountType, nextDiscountVal);
+
+    onUpdateQuote({
+      ...quote,
+      client: nextClient,
+      items: nextItems,
+      depositPercent: nextDeposit,
+      discountType: nextDiscountType,
+      discountValue: nextDiscountVal,
+      ...totals,
+    });
+
+    if (
+      (parsed.items && parsed.items.length > 0) ||
+      parsed.discount ||
+      (parsed.depositPercent !== undefined && parsed.depositPercent !== null)
+    ) {
+      confetti({ particleCount: 70, spread: 70, origin: { y: 0.6 } });
+    }
+
+    setVoiceHint(parsed.summary || '✨ Dictée analysée et ajoutée au devis.');
+  };
+
+  // Analyse UNIQUE à la validation : tente /api/parse-voice (Gemini 2.5 Flash) puis fallback silencieux sur voiceParser.ts
+  const validateAndAnalyzeDictation = async () => {
+    if (isAnalyzingRef.current) return;
+
+    const completeSpokenText = stopMicrophoneOnly().trim();
+    if (!completeSpokenText) {
+      setVoiceHint("ℹ️ Aucune parole n'a été détectée. Réessayez en parlant distinctement.");
+      setIsDictationPanelOpen(false);
+      return;
+    }
+
+    isAnalyzingRef.current = true;
+    setIsAnalyzingVoice(true);
+
+    const hourlyRate = artisan.defaultHourlyRate || 60;
+    const travelFee = artisan.defaultTravelFee ?? 50;
+
+    try {
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), 11000);
+
+      try {
+        const resp = await fetch('/api/parse-voice', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          signal: controller.signal,
+          body: JSON.stringify({
+            transcript: completeSpokenText,
+            existingItems: quote.items,
+            defaultHourlyRate: hourlyRate,
+            defaultTravelFee: travelFee,
+          }),
+        });
+
+        clearTimeout(timeoutId);
+
+        if (!resp.ok) {
+          throw new Error(`HTTP_${resp.status}`);
+        }
+
+        const apiData = await resp.json();
+        if (!apiData || !Array.isArray(apiData.items)) {
+          throw new Error('INVALID_API_PAYLOAD');
+        }
+
+        applyParsedVoiceResult(apiData);
+      } catch {
+        clearTimeout(timeoutId);
+        // Fallback silencieux sur le moteur local voiceParser.ts (hors-ligne, clé absente ou timeout)
+        const localDispatch = parseContinuousVoiceSpeech(completeSpokenText, hourlyRate, travelFee);
+        applyParsedVoiceResult(localDispatch);
+      }
+
+      // Réinitialisation propre après traitement unique
+      fullTranscriptRef.current = '';
+      sessionBaseTranscriptRef.current = '';
+      liveInterimRef.current = '';
+      setAccumulatedTranscript('');
+      setLiveInterim('');
+      setIsDictationPanelOpen(false);
+    } finally {
+      isAnalyzingRef.current = false;
+      setIsAnalyzingVoice(false);
+    }
+  };
+
+  // Démarre (ou reprend) l'écoute Web Speech API fr-FR sans jamais parser à la volée
+  const startMicrophoneSession = (resetTranscript: boolean) => {
+    if (isAnalyzingRef.current) return;
+
     const SpeechRecognition =
       (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
 
@@ -296,91 +521,6 @@ export const QuickQuoteEditor: React.FC<QuickQuoteEditorProps> = ({
       return;
     }
 
-    // SI DÉJÀ ENREGISTREMENT EN COURS : CLIC "OFF" -> ARRÊT ET DISPATCH
-    if (isRecordingRef.current) {
-      isRecordingRef.current = false;
-      setIsRecording(false);
-
-      try {
-        if (recognitionRef.current) {
-          recognitionRef.current.stop();
-        }
-      } catch (e) {
-        console.warn("Erreur stop recognition:", e);
-      }
-
-      // Concaténation finale propre de tout ce qui a été dit (sans répétition ni chevauchement)
-      let completeSpokenText = fullTranscriptRef.current.trim();
-      if (liveInterim && liveInterim.trim()) {
-        completeSpokenText = mergeOverlappingTranscripts(completeSpokenText, liveInterim.trim());
-      }
-
-      if (!completeSpokenText) {
-        setVoiceHint("ℹ️ Aucune parole n'a été détectée. Réessayez en parlant distinctement.");
-        setLiveInterim('');
-        return;
-      }
-
-      // Analyse globale multi-intentions (prestations, pièces, remises, acompte, client)
-      const dispatch = parseContinuousVoiceSpeech(
-        completeSpokenText,
-        artisan.defaultHourlyRate || 60,
-        artisan.defaultTravelFee ?? 50
-      );
-
-      // 1. Ajout de toutes les lignes reconnues
-      let nextItems = [...quote.items];
-      if (dispatch.items.length > 0) {
-        const newQuoteItems: QuoteItem[] = dispatch.items.map((item, idx) => {
-          const qty = item.quantity && item.quantity > 0 ? item.quantity : 1;
-          const unitPrice = item.unitPriceHT && item.unitPriceHT > 0 ? item.unitPriceHT : (artisan.defaultHourlyRate || 60);
-          return {
-            id: 'voice-' + Date.now() + '-' + idx,
-            designation: item.designation || 'Prestation chantier',
-            category: item.category || 'forfait',
-            quantity: qty,
-            unit: (item.unit as any) || 'forfait',
-            unitPriceHT: unitPrice,
-            costPriceHT: unitPrice * 0.4,
-            vatRate: (item.vatRate as VatRate) || 10,
-            room: item.room,
-            totalHT: qty * unitPrice,
-          };
-        });
-        nextItems = [...nextItems, ...newQuoteItems];
-      }
-
-      // 2. Gestion de la Remise si dictée
-      const nextDiscountType = dispatch.discount ? dispatch.discount.discountType : quote.discountType;
-      const nextDiscountVal = dispatch.discount ? dispatch.discount.value : quote.discountValue;
-
-      // 3. Gestion de l'Acompte si dicté
-      const nextDeposit = dispatch.depositPercent !== undefined ? dispatch.depositPercent : quote.depositPercent;
-
-      // 4. Gestion du Client si dicté
-      let nextClient = { ...quote.client };
-      if (dispatch.client?.name) nextClient.name = dispatch.client.name;
-      if (dispatch.client?.address) nextClient.address = dispatch.client.address;
-
-      // Application immédiate
-      onUpdateQuote({
-        ...quote,
-        client: nextClient,
-      });
-      updateCalculation(nextItems, nextDeposit, nextDiscountType, nextDiscountVal, quote.photos);
-
-      if (dispatch.items.length > 0 || dispatch.discount || dispatch.depositPercent !== undefined) {
-        confetti({ particleCount: 70, spread: 70, origin: { y: 0.6 } });
-      }
-
-      setVoiceHint(dispatch.summary);
-      setLiveInterim('');
-      setAccumulatedTranscript('');
-      fullTranscriptRef.current = '';
-      return;
-    }
-
-    // SI MICRO ARRÊTÉ : CLIC "ON" -> DÉMARRAGE DE L'ÉCOUTE CONTINUE
     try {
       const recognition = new SpeechRecognition();
       recognition.lang = 'fr-FR';
@@ -388,38 +528,56 @@ export const QuickQuoteEditor: React.FC<QuickQuoteEditorProps> = ({
       recognition.interimResults = true;
       recognition.maxAlternatives = 1;
 
-      fullTranscriptRef.current = '';
-      setAccumulatedTranscript('');
-      setLiveInterim('');
-      setVoiceHint("🔴 Dictée active : parlez librement. Cliquez sur 'Arrêter la dictée' quand vous avez fini.");
+      if (resetTranscript) {
+        fullTranscriptRef.current = '';
+        sessionBaseTranscriptRef.current = '';
+        liveInterimRef.current = '';
+        setAccumulatedTranscript('');
+        setLiveInterim('');
+      } else {
+        sessionBaseTranscriptRef.current = fullTranscriptRef.current.trim();
+        liveInterimRef.current = '';
+        setLiveInterim('');
+      }
+
+      setIsDictationPanelOpen(true);
+      setVoiceHint(null);
 
       recognition.onstart = () => {
         isRecordingRef.current = true;
         setIsRecording(true);
       };
 
-      // Reconstruction avec fusion anti-chevauchement pour éliminer le bug de duplication d'Android Chrome
+      // Reconstruction propre de toute la session courante (sans jamais parser ni créer de lignes à la volée)
       recognition.onresult = (event: any) => {
-        let mergedFinal = fullTranscriptRef.current;
+        if (!isRecordingRef.current) return;
+
+        let sessionFinal = '';
         let currentInterim = '';
 
-        for (let i = event.resultIndex; i < event.results.length; ++i) {
+        for (let i = 0; i < event.results.length; ++i) {
           const res = event.results[i];
           const textPart = res[0]?.transcript?.trim() || '';
+          if (!textPart) continue;
           if (res.isFinal) {
-            mergedFinal = mergeOverlappingTranscripts(mergedFinal, textPart);
+            sessionFinal = mergeOverlappingTranscripts(sessionFinal, textPart);
           } else {
-            currentInterim = textPart;
+            currentInterim = mergeOverlappingTranscripts(currentInterim, textPart);
           }
         }
 
-        fullTranscriptRef.current = mergedFinal;
-        setAccumulatedTranscript(mergedFinal);
+        const combinedFinal = sessionBaseTranscriptRef.current
+          ? mergeOverlappingTranscripts(sessionBaseTranscriptRef.current, sessionFinal)
+          : sessionFinal;
+
+        fullTranscriptRef.current = combinedFinal;
+        liveInterimRef.current = currentInterim;
+        setAccumulatedTranscript(combinedFinal);
         setLiveInterim(currentInterim);
       };
 
       recognition.onerror = (err: any) => {
-        console.warn("Erreur captation vocale continue:", err);
+        console.warn('Erreur captation vocale continue:', err);
         if (err.error === 'not-allowed' || err.error === 'service-not-allowed') {
           isRecordingRef.current = false;
           setIsRecording(false);
@@ -428,11 +586,12 @@ export const QuickQuoteEditor: React.FC<QuickQuoteEditorProps> = ({
       };
 
       recognition.onend = () => {
-        // Si l'utilisateur n'a pas appuyé sur OFF, redémarrage automatique en cas de pause
+        // Mémorise la base accumulée avant un éventuel redémarrage automatique (Android Chrome)
+        sessionBaseTranscriptRef.current = fullTranscriptRef.current.trim();
         if (isRecordingRef.current) {
           try {
             recognition.start();
-          } catch (e) {
+          } catch {
             // Déjà actif
           }
         }
@@ -450,16 +609,47 @@ export const QuickQuoteEditor: React.FC<QuickQuoteEditorProps> = ({
     }
   };
 
+  // Bouton principal ON / OFF dans le header
+  const toggleContinuousDictation = () => {
+    if (isAnalyzingRef.current) return;
+    if (isRecordingRef.current) {
+      void validateAndAnalyzeDictation();
+      return;
+    }
+    startMicrophoneSession(!isDictationPanelOpen);
+  };
+
+  const handleManualTranscriptChange = (nextText: string) => {
+    if (isAnalyzingRef.current) return;
+    if (isRecordingRef.current) {
+      // Met le micro en pause pour éviter qu'un événement tardif n'écrase la correction manuelle
+      isRecordingRef.current = false;
+      setIsRecording(false);
+      try {
+        if (recognitionRef.current) {
+          recognitionRef.current.onend = null;
+          recognitionRef.current.onresult = null;
+          recognitionRef.current.stop();
+        }
+      } catch {}
+    }
+    fullTranscriptRef.current = nextText;
+    sessionBaseTranscriptRef.current = nextText;
+    liveInterimRef.current = '';
+    setAccumulatedTranscript(nextText);
+    setLiveInterim('');
+  };
+
   const cancelDictation = () => {
-    isRecordingRef.current = false;
-    setIsRecording(false);
-    try {
-      recognitionRef.current?.stop();
-    } catch (e) {}
+    if (isAnalyzingRef.current) return;
+    stopMicrophoneOnly();
     setLiveInterim('');
     setAccumulatedTranscript('');
     fullTranscriptRef.current = '';
-    setVoiceHint("Dictée annulée.");
+    sessionBaseTranscriptRef.current = '';
+    liveInterimRef.current = '';
+    setIsDictationPanelOpen(false);
+    setVoiceHint('Dictée annulée.');
   };
 
   const tradeFilters = [
@@ -545,19 +735,33 @@ export const QuickQuoteEditor: React.FC<QuickQuoteEditorProps> = ({
         {/* Bouton ON / OFF Dictée Vocale Continue Express */}
         <button
           type="button"
+          disabled={isAnalyzingVoice}
           onClick={toggleContinuousDictation}
-          className={`flex items-center gap-2 px-3.5 py-2.5 rounded-xl font-black text-xs transition shadow-md ${
-            isRecording
+          className={`flex items-center gap-2 px-3.5 py-2.5 rounded-xl font-black text-xs transition shadow-md disabled:opacity-60 disabled:cursor-not-allowed ${
+            isAnalyzingVoice
+              ? 'bg-indigo-600 text-white'
+              : isRecording
               ? 'bg-rose-600 hover:bg-rose-700 text-white animate-pulse ring-2 ring-rose-400/80 shadow-rose-600/30'
               : 'bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-400 hover:to-amber-500 text-slate-950 glow-amber'
           }`}
-          title={isRecording ? "Arrêter l'enregistrement et dispatcher tout le devis" : "Activer la dictée vocale continue"}
+          title={
+            isAnalyzingVoice
+              ? 'Analyse du devis en cours...'
+              : isRecording
+              ? "Arrêter l'enregistrement et analyser tout le devis"
+              : 'Activer la dictée vocale continue'
+          }
         >
-          {isRecording ? (
+          {isAnalyzingVoice ? (
+            <>
+              <Loader2 className="w-4 h-4 animate-spin" />
+              <span>Analyse du devis en cours...</span>
+            </>
+          ) : isRecording ? (
             <>
               <span className="w-2.5 h-2.5 rounded-full bg-white animate-ping" />
               <MicOff className="w-4 h-4" />
-              <span>Arrêter la dictée (OFF)</span>
+              <span>Arrêter & Analyser (OFF)</span>
             </>
           ) : (
             <>
@@ -569,55 +773,127 @@ export const QuickQuoteEditor: React.FC<QuickQuoteEditorProps> = ({
         </button>
       </div>
 
-      {/* Panneau de Dictée Vocale Continue en Temps Réel */}
-      {isRecording && (
-        <div className="p-4 bg-gradient-to-r from-rose-500/10 via-amber-500/10 to-rose-500/10 border-2 border-rose-500/40 rounded-2xl space-y-3 shadow-lg animate-in fade-in slide-in-from-top-2">
-          <div className="flex items-center justify-between">
+      {/* Panneau de Dictée Vocale Continue en Temps Réel (transcription éditable + envoi unique) */}
+      {(isDictationPanelOpen || isRecording || isAnalyzingVoice) && (
+        <div
+          className={`p-4 border-2 rounded-2xl space-y-3 shadow-lg animate-in fade-in slide-in-from-top-2 ${
+            isAnalyzingVoice
+              ? 'bg-indigo-500/10 border-indigo-500/40'
+              : isRecording
+              ? 'bg-gradient-to-r from-rose-500/10 via-amber-500/10 to-rose-500/10 border-rose-500/40'
+              : 'bg-amber-500/10 border-amber-500/40'
+          }`}
+        >
+          <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2.5">
-              <span className="relative flex h-3 w-3">
-                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-rose-400 opacity-75"></span>
-                <span className="relative inline-flex rounded-full h-3 w-3 bg-rose-500"></span>
-              </span>
-              <span className="text-xs font-black text-rose-700 dark:text-rose-300 uppercase tracking-wider">
-                Micro Ouvert • En écoute continue...
+              {isAnalyzingVoice ? (
+                <Loader2 className="w-4 h-4 text-indigo-500 animate-spin" />
+              ) : isRecording ? (
+                <span className="relative flex h-3 w-3">
+                  <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-rose-400 opacity-75"></span>
+                  <span className="relative inline-flex rounded-full h-3 w-3 bg-rose-500"></span>
+                </span>
+              ) : (
+                <Pencil className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
+              )}
+              <span
+                className={`text-xs font-black uppercase tracking-wider ${
+                  isAnalyzingVoice
+                    ? 'text-indigo-700 dark:text-indigo-300'
+                    : isRecording
+                    ? 'text-rose-700 dark:text-rose-300'
+                    : 'text-amber-800 dark:text-amber-300'
+                }`}
+              >
+                {isAnalyzingVoice
+                  ? 'Analyse du devis en cours...'
+                  : isRecording
+                  ? 'Micro Ouvert • Transcription en direct...'
+                  : 'Micro en pause • Vérifiez ou corrigez puis validez'}
               </span>
             </div>
             <button
               type="button"
+              disabled={isAnalyzingVoice}
               onClick={cancelDictation}
-              className="text-[11px] font-bold text-slate-600 hover:text-rose-600 dark:text-slate-400 dark:hover:text-white px-2 py-1 rounded-lg hover:bg-slate-200/50 dark:hover:bg-slate-800 transition"
+              className="text-[11px] font-bold text-slate-600 hover:text-rose-600 dark:text-slate-400 dark:hover:text-white px-2 py-1 rounded-lg hover:bg-slate-200/50 dark:hover:bg-slate-800 transition disabled:opacity-40"
             >
               Annuler
             </button>
           </div>
 
-          {/* Affichage des paroles en direct */}
-          <div className="min-h-16 max-h-36 overflow-y-auto p-3 bg-white dark:bg-slate-950 rounded-xl border border-rose-200 dark:border-rose-900/40 text-slate-900 dark:text-white text-xs leading-relaxed font-medium custom-scrollbar">
-            {(accumulatedTranscript + ' ' + liveInterim).trim() ? (
-              <span>
-                <strong>{accumulatedTranscript}</strong>
-                <span className="text-amber-600 dark:text-amber-400 font-bold italic ml-1">{liveInterim}</span>
-              </span>
-            ) : (
-              <span className="italic text-slate-400">
-                🎙️ Parlez naturellement : dictez vos pièces, prestations, quantités, forfaits, remise ou acompte...
-              </span>
+          {/* Zone de transcription accumulée et directement modifiable en cas de coquille */}
+          <div className="space-y-1.5">
+            <textarea
+              rows={3}
+              disabled={isAnalyzingVoice}
+              value={
+                isRecording
+                  ? [accumulatedTranscript, liveInterim].filter(Boolean).join(' ').trim()
+                  : accumulatedTranscript
+              }
+              onChange={(e) => handleManualTranscriptChange(e.target.value)}
+              placeholder="🎙️ Parlez naturellement : dictez vos pièces, prestations, quantités, prix, remise ou acompte... (modifiable directement en cas de coquille)"
+              className="w-full p-3 bg-white dark:bg-slate-950 rounded-xl border border-rose-200 dark:border-rose-900/40 focus:border-amber-500 text-slate-900 dark:text-white text-xs leading-relaxed font-medium outline-none resize-y custom-scrollbar disabled:opacity-60"
+            />
+            {isRecording && liveInterim && (
+              <p className="text-[11px] text-amber-700 dark:text-amber-400 italic px-1">
+                En cours d’écoute : « {liveInterim} »
+              </p>
             )}
           </div>
 
-          {/* Conseils & Bouton Terminer (OFF) */}
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-1">
+          {/* Conseils & Boutons d'Action (Pause/Reprendre + Validation unique) */}
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 pt-1">
             <p className="text-[11px] text-slate-600 dark:text-slate-400">
-              💡 <em>Exemple : "Cuisine pose mitigeur 150€, salle de bain 2h de main d'oeuvre, déplacement 50€, remise 5%"</em>
+              💡 <em>Exemple : "Dans la cuisine 4 prises pour 240 €, salle de bain pose mitigeur 180 €, déplacement 50 €"</em>
             </p>
-            <button
-              type="button"
-              onClick={toggleContinuousDictation}
-              className="px-4 py-2 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white font-black text-xs rounded-xl flex items-center justify-center gap-2 shadow-md transition hover:scale-[1.02]"
-            >
-              <Check className="w-4 h-4" />
-              <span>Valider & Remplir le Devis (OFF)</span>
-            </button>
+            <div className="flex items-center gap-2 shrink-0">
+              {isRecording ? (
+                <button
+                  type="button"
+                  disabled={isAnalyzingVoice}
+                  onClick={() => stopMicrophoneOnly()}
+                  className="px-3 py-2 bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 border border-slate-300 dark:border-slate-700 font-bold text-xs rounded-xl flex items-center justify-center gap-1.5 transition disabled:opacity-50"
+                  title="Mettre le micro en pause pour relire ou corriger une coquille avant l'analyse"
+                >
+                  <Pause className="w-3.5 h-3.5" />
+                  <span>Pause / Corriger</span>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  disabled={isAnalyzingVoice}
+                  onClick={() => startMicrophoneSession(false)}
+                  className="px-3 py-2 bg-amber-500/15 hover:bg-amber-500/25 text-amber-800 dark:text-amber-300 border border-amber-500/40 font-bold text-xs rounded-xl flex items-center justify-center gap-1.5 transition disabled:opacity-50"
+                >
+                  <Mic className="w-3.5 h-3.5" />
+                  <span>Reprendre micro</span>
+                </button>
+              )}
+
+              <button
+                type="button"
+                disabled={
+                  isAnalyzingVoice ||
+                  !(accumulatedTranscript.trim() || liveInterim.trim())
+                }
+                onClick={() => void validateAndAnalyzeDictation()}
+                className="px-4 py-2 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 disabled:opacity-50 disabled:cursor-not-allowed text-white font-black text-xs rounded-xl flex items-center justify-center gap-2 shadow-md transition"
+              >
+                {isAnalyzingVoice ? (
+                  <>
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                    <span>Analyse du devis en cours...</span>
+                  </>
+                ) : (
+                  <>
+                    <Check className="w-4 h-4" />
+                    <span>Valider & Remplir le Devis</span>
+                  </>
+                )}
+              </button>
+            </div>
           </div>
         </div>
       )}
