@@ -34,17 +34,99 @@ const FRENCH_NUMBER_WORDS: { [key: string]: number } = {
   mille: 1000,
 };
 
-export const ROOMS_DEFINITIONS: Array<{ name: string; regex: RegExp }> = [
-  { name: 'Cuisine', regex: /\b(?:cuisine)\b/i },
-  { name: 'Salle de bain', regex: /\b(?:salle\s+de\s+bains?|sdb|salle\s+d['’]eau|douche)\b/i },
-  { name: 'Salon / Séjour', regex: /\b(?:salon|s[ée]jour|salle\s+[àa]\s+manger)\b/i },
-  { name: 'Chambre', regex: /\b(?:chambre\s*\d*|suite\s+parentale)\b/i },
-  { name: 'WC', regex: /\b(?:wc|toilettes|cabinet)\b/i },
-  { name: 'Extérieur', regex: /\b(?:ext[ée]rieur|jardin|terrasse|balcon|fa[çc]ade)\b/i },
-  { name: 'Toiture / Combles', regex: /\b(?:toiture|toit|combles|grenier|charpente)\b/i },
-  { name: 'Garage / Sous-sol', regex: /\b(?:garage|cave|sous-sol|cellier|buanderie)\b/i },
-  { name: 'Couloir / Entrée', regex: /\b(?:couloir|entr[ée]e|d[ée]gagement)\b/i },
+export const ROOMS_DEFINITIONS: Array<{
+  name: string;
+  regex: RegExp;
+  extractName?: (match: RegExpMatchArray) => string;
+}> = [
+  { name: 'Chambre parentale', regex: /\b(?:chambre\s+parentale|suite\s+parentale)\b/i },
+  {
+    name: 'Chambre',
+    regex: /\bchambre(?:\s+(\d+|[a-zA-ZÀ-ÿ]+))?\b/i,
+    extractName: (m) => {
+      const suffix = m[1]?.trim();
+      if (suffix && /^\d+$/.test(suffix)) return `Chambre ${suffix}`;
+      if (suffix && /^(?:d['’]amis|enfant|enfants|principale|bureau|haut|bas)$/i.test(suffix)) {
+        return `Chambre ${suffix.toLowerCase()}`;
+      }
+      return 'Chambre';
+    },
+  },
+  { name: 'Cuisine', regex: /\b(?:arri[èe]re-cuisine|cuisine)\b/i },
+  {
+    name: 'Salle de bain',
+    regex: /\b(?:salle\s+de\s+bains?|sdb|salle\s+d['’]eau|baignoire|receveur\s+de\s+douche|paroi\s+de\s+douche|colonne\s+de\s+douche)\b/i,
+  },
+  { name: 'WC', regex: /\b(?:w\.?\s*c\.?|toilettes?|cabinet\s+de\s+toilettes?)\b/i },
+  { name: 'Salon', regex: /\b(?:salon|s[ée]jour|salle\s+[àa]\s+manger|pi[èe]ce\s+de\s+vie)\b/i },
+  { name: 'Façade extérieure', regex: /\bfa[çc]ade(?:\s+ext[ée]rieure?)?\b/i },
+  { name: 'Extérieur', regex: /\b(?:ext[ée]rieur(?:e)?|jardin|terrasse|balcon|cour\s+ext[ée]rieure)\b/i },
+  { name: 'Buanderie', regex: /\bbuanderie\b/i },
+  { name: 'Sous-sol', regex: /\bsous-sol\b/i },
+  { name: 'Garage', regex: /\bgarage\b/i },
+  { name: 'Cave', regex: /\bcave\b/i },
+  { name: 'Cellier', regex: /\bcellier\b/i },
+  { name: 'Toiture', regex: /\b(?:toiture|toit)\b/i },
+  { name: 'Combles', regex: /\b(?:combles|grenier)\b/i },
+  { name: 'Couloir / Entrée', regex: /\b(?:couloir|hall\s+d['’]entr[ée]e|entr[ée]e|d[ée]gagement)\b/i },
+  { name: 'Bureau', regex: /\bbureau\b/i },
+  { name: 'Véranda', regex: /\bv[ée]randa\b/i },
 ];
+
+// Lignes transversales qui ne doivent jamais hériter automatiquement d'une pièce précédente
+const TRANSVERSAL_ITEM_REGEX =
+  /\b(?:d[ée]placement|frais\s+de\s+d[ée]placement|[ée]vacuation|gravats|d[ée]chetterie|benne|fournitures?\s+diverses?|petites?\s+fournitures?|consommables?|nettoyage\s+(?:de\s+)?(?:fin\s+de\s+)?chantier|protection\s+(?:de\s+)?chantier|[ée]chafaudage)\b/i;
+
+/**
+ * Détecte une zone/pièce UNIQUEMENT lorsqu'elle est mentionnée explicitement
+ * ou évidente sans ambiguïté. Retourne undefined si aucune certitude.
+ */
+export function detectExplicitRoom(text: string): string | undefined {
+  const normalized = text.trim();
+  if (!normalized) return undefined;
+
+  for (const def of ROOMS_DEFINITIONS) {
+    const match = normalized.match(def.regex);
+    if (match) {
+      return def.extractName ? def.extractName(match) : def.name;
+    }
+  }
+  return undefined;
+}
+
+/**
+ * Vérifie si un segment dicté est uniquement une annonce de zone/pièce
+ * (ex: "dans la cuisine", "salle de bain", "pour le sous-sol") sans prestation ni montant.
+ */
+function extractPureRoomAnnouncement(segment: string): string | undefined {
+  const cleaned = segment
+    .trim()
+    .replace(/^(?:et\s+)?(?:ensuite|puis|apr[èe]s|maintenant|pour|dans|sur|en|au|aux|c[ôo]t[ée]|zone|pi[èe]ce|lot)\s+/gi, '')
+    .replace(/^(?:la|le|les|l['’]|du|de\s+la|des)\s+/gi, '')
+    .replace(/[:\-\s]+$/g, '')
+    .trim();
+
+  if (!cleaned || /\d+\s*(?:€|euros?|eur|h\b|heures?|m2|m²|ml)/i.test(segment)) {
+    return undefined;
+  }
+
+  // Ne doit contenir aucun verbe/mot d'action de chantier
+  if (
+    /\b(?:pose|poser|installation|installer|remplacement|remplacer|r[ée]paration|r[ée]parer|d[ée]pose|d[ée]poser|peinture|peindre|carrelage|carreler|fourniture|fournir|raccordement|raccorder|cr[ée]ation|cr[ée]er|nettoyage|d[ée]bouchage|d[ée]pannage|d[ée]placement|[ée]vacuation|enduit|pon[çc]age|main\s*d['’]oeuvre)\b/i.test(
+      segment
+    )
+  ) {
+    return undefined;
+  }
+
+  for (const def of ROOMS_DEFINITIONS) {
+    const match = cleaned.match(def.regex);
+    if (match && match[0].trim().length >= cleaned.length - 4) {
+      return def.extractName ? def.extractName(match) : def.name;
+    }
+  }
+  return undefined;
+}
 
 /**
  * Fusionne deux fragments vocaux successifs en évitant les répétitions
@@ -185,14 +267,10 @@ export function parseVoiceInputAdvanced(
   // 5. INTENTION : LIGNE DE PRESTATION / FOURNITURE / MAIN D'OEUVRE
   // =========================================================================
 
-  // A. Détection de la Pièce / Zone de chantier
-  let detectedRoom: string | undefined = undefined;
-  for (const r of ROOMS_DEFINITIONS) {
-    if (r.regex.test(normalized)) {
-      detectedRoom = r.name;
-      break;
-    }
-  }
+  // A. Détection stricte de la Pièce / Zone de chantier
+  // Uniquement si mentionnée explicitement ou évidente sans ambiguïté ; sinon undefined (jamais "Général")
+  const isTransversal = TRANSVERSAL_ITEM_REGEX.test(normalized);
+  const detectedRoom: string | undefined = isTransversal ? undefined : detectExplicitRoom(normalized);
 
   // B. Détection du Prix
   let price = 0;
@@ -245,10 +323,14 @@ export function parseVoiceInputAdvanced(
     vatRate = 20;
   }
 
-  // E. Nettoyage de la Désignation
+  // E. Nettoyage de la Désignation (on retire uniquement les locutions prépositionnelles de zone, sans mutiler les équipements comme "WC suspendu")
   let cleanDesignation = text
     .replace(/(?:[àa]|pour|co[uû]t(?:e)?|\:)?\s*(\d+(?:[.,]\d+)?)\s*(?:€|euros?|euro|eur)\s*(?:ht|ttc)?/gi, '')
-    .replace(/(?:dans\s+(?:la|le|les)?\s*)?(?:cuisine|salle\s+de\s+bains?|sdb|salon|s[ée]jour|chambre|wc|toilettes|ext[ée]rieur|terrasse|garage|cave|toiture|combles|couloir|entr[ée]e)/gi, '')
+    .replace(
+      /(?:^|\s)(?:dans|pour|sur|en|au|aux|c[ôo]t[ée])\s+(?:la|le|les|l['’]|du|de\s+la|des)?\s*(?:cuisine|arri[èe]re-cuisine|salle\s+de\s+bains?|sdb|salle\s+d['’]eau|salon|s[ée]jour|salle\s+[àa]\s+manger|chambre\s+parentale|suite\s+parentale|chambre(?:\s+\d+)?|w\.?\s*c\.?|toilettes?|ext[ée]rieur(?:e)?|jardin|terrasse|balcon|fa[çc]ade(?:\s+ext[ée]rieure?)?|buanderie|sous-sol|garage|cave|cellier|toiture|toit|combles|grenier|couloir|entr[ée]e|bureau|v[ée]randa)(?=\s|$|[,.;:])/gi,
+      ' '
+    )
+    .replace(/\s{2,}/g, ' ')
     .trim();
 
   // Supprimer les bruits de début de commande
@@ -277,7 +359,7 @@ export function parseVoiceInputAdvanced(
       unit: detectedUnit,
       unitPriceHT: price > 0 ? price : (category === 'main_d_oeuvre' ? defaultHourlyRate : 100),
       vatRate,
-      room: detectedRoom,
+      room: detectedRoom || undefined,
       category,
     },
   };
@@ -324,14 +406,13 @@ export function parseContinuousVoiceSpeech(
   // B. Coupure après un prix suivi d'un mot alphabétique (ex: "150€ salle de bain" -> "150€ | salle de bain")
   processed = processed.replace(/(\d+\s*(?:€|euros?|euro|eur)\s*(?:ht|ttc)?)\s+(?=[a-zA-ZÀ-ÿ])/gi, '$1 | ');
 
-  // C. Coupure avant les mots clés de rupture métier :
+  // C. Coupure avant les mots clés de rupture métier (sans couper "pose évier dans la cuisine 250€") :
   const breakWords = [
-    '(?:dans\\s+(?:la|le|les)?\\s*)?(?:cuisine|salle\\s+de\\s+bains?|sdb|salon|s[ée]jour|chambre|wc|toilettes|ext[ée]rieur|terrasse|garage|cave|toiture|combles|couloir|entr[ée]e)',
     '(?:d[ée]placement|forfait\\s+d[ée]placement|frais\\s+de\\s+d[ée]placement)',
     '(?:remise|rabais|r[ée]duction|geste\\s+commercial)',
     '(?:acompte)',
     '(?:client|pour\\s+m\\.|pour\\s+mme|pour\\s+monsieur|pour\\s+madame)',
-    '(?:ensuite|puis|apr[èe]s|et\\s+aussi|de\\s+plus|ajoute\\s+[ée]galement)'
+    '(?:ensuite|puis|apr[èe]s|et\\s+aussi|de\\s+plus|ajoute\\s+[ée]galement)',
   ];
   const breakRegex = new RegExp(`\\s+(?:et\\s+)?(${breakWords.join('|')})\\b`, 'gi');
   processed = processed.replace(breakRegex, ' | $1');
@@ -341,9 +422,17 @@ export function parseContinuousVoiceSpeech(
     .map((s) => s.trim())
     .filter((s) => s.length > 1);
 
-  let currentRoom: string | undefined = undefined;
+  // Zone annoncée seule dans un segment dédié (ex: "Dans la cuisine, pose évier 250€")
+  let announcedRoom: string | undefined = undefined;
 
   for (const seg of segments) {
+    // Si le segment est uniquement une annonce de pièce sans prestation/prix, on la mémorise pour la ligne suivante
+    const pureRoom = extractPureRoomAnnouncement(seg);
+    if (pureRoom) {
+      announcedRoom = pureRoom;
+      continue;
+    }
+
     const intent = parseVoiceInputAdvanced(seg, defaultHourlyRate, defaultTravelFee);
     if (!intent) continue;
 
@@ -361,11 +450,19 @@ export function parseContinuousVoiceSpeech(
       };
     } else if (intent.type === 'item') {
       const item = { ...intent.item };
-      // Mémorisation de la zone de chantier active
+      const isTransversal =
+        item.category === 'deplacement' || TRANSVERSAL_ITEM_REGEX.test(seg);
+
       if (item.room) {
-        currentRoom = item.room;
-      } else if (currentRoom && item.category !== 'deplacement') {
-        item.room = currentRoom;
+        // La ligne contient déjà une zone explicite : on réinitialise une éventuelle annonce en attente
+        announcedRoom = undefined;
+      } else if (announcedRoom && !isTransversal) {
+        // Rattachement uniquement si une zone vient d'être annoncée explicitement juste avant
+        item.room = announcedRoom;
+        announcedRoom = undefined;
+      } else {
+        // Aucune certitude sur la zone -> on laisse strictement vide (jamais de pièce au hasard ni "Général")
+        item.room = undefined;
       }
 
       // Dédoublonnage strict : évite d'ajouter plusieurs fois la même ligne (échos ou bégaiement audio)

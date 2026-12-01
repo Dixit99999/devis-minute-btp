@@ -1,6 +1,6 @@
 import React, { useRef, useState, useEffect } from 'react';
 import type { Quote, ArtisanProfile } from '../types';
-import { formatEuro, groupItemsByRoom } from '../utils/calculator';
+import { formatEuro, groupItemsByRoom, hasAnyRoomAssigned } from '../utils/calculator';
 import {
   FileText,
   CheckCircle2,
@@ -36,7 +36,8 @@ export const ClientSignView: React.FC<ClientSignViewProps> = ({
   const [signatureData, setSignatureData] = useState<string>(quote.signatureDataUrl || '');
   const [showPaymentOption, setShowPaymentOption] = useState(false);
 
-  const groupedItems = groupItemsByRoom(quote.items);
+  const hasRooms = hasAnyRoomAssigned(quote.items);
+  const groupedItems = hasRooms ? groupItemsByRoom(quote.items) : [];
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -208,21 +209,58 @@ export const ClientSignView: React.FC<ClientSignViewProps> = ({
             </div>
           </div>
 
-          {/* Prestations par Pièce */}
+          {/* Prestations Chiffrées (Cas A plat sans zone / Cas B regroupées par zone) */}
           <div className="space-y-4">
             <h3 className="text-xs font-black text-amber-400 uppercase tracking-wider flex items-center gap-1.5">
               <FileText className="w-4 h-4" />
               Prestations & Fournitures Chiffrées
             </h3>
 
-            {Object.entries(groupedItems).map(([room, group]) => (
-              <div key={room} className="bg-slate-950/80 rounded-2xl border border-slate-800/80 overflow-hidden">
-                <div className="px-4 py-2 bg-slate-900 border-b border-slate-800 flex items-center justify-between text-xs font-bold text-slate-300">
-                  <span>📍 {room}</span>
-                  <span className="font-mono text-amber-400">{formatEuro(group.totalTTC)} TTC</span>
+            {hasRooms ? (
+              groupedItems.map((group) => (
+                <div
+                  key={group.roomName}
+                  className={`rounded-2xl border overflow-hidden ${
+                    group.isUncategorized
+                      ? 'bg-slate-950/60 border-slate-800/70'
+                      : 'bg-slate-950/80 border-slate-800'
+                  }`}
+                >
+                  <div
+                    className={`px-4 py-2 border-b flex items-center justify-between text-xs font-bold ${
+                      group.isUncategorized
+                        ? 'bg-slate-900/70 border-slate-800/80 text-slate-400'
+                        : 'bg-slate-900 border-slate-800 text-amber-300'
+                    }`}
+                  >
+                    <span>{group.roomName}</span>
+                    <span className="font-mono text-amber-400">
+                      Sous-total : {formatEuro(group.totalHT)} HT
+                    </span>
+                  </div>
+                  <div className="divide-y divide-slate-900/60 p-2">
+                    {group.items.map((item) => (
+                      <div key={item.id} className="py-2 px-2 flex items-start justify-between gap-3 text-xs">
+                        <div>
+                          <p className="font-semibold text-white">{item.designation}</p>
+                          <p className="text-[11px] text-slate-400">
+                            {item.quantity} {item.unit} • {formatEuro(item.unitPriceHT)} HT (TVA {item.vatRate}%)
+                          </p>
+                        </div>
+                        <div className="text-right shrink-0">
+                          <span className="font-mono font-bold text-slate-200">
+                            {formatEuro((item.quantity || 0) * (item.unitPriceHT || 0))} HT
+                          </span>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
                 </div>
+              ))
+            ) : (
+              <div className="bg-slate-950/80 rounded-2xl border border-slate-800/80 overflow-hidden">
                 <div className="divide-y divide-slate-900/60 p-2">
-                  {group.items.map((item) => (
+                  {quote.items.map((item) => (
                     <div key={item.id} className="py-2 px-2 flex items-start justify-between gap-3 text-xs">
                       <div>
                         <p className="font-semibold text-white">{item.designation}</p>
@@ -231,13 +269,15 @@ export const ClientSignView: React.FC<ClientSignViewProps> = ({
                         </p>
                       </div>
                       <div className="text-right shrink-0">
-                        <span className="font-mono font-bold text-slate-200">{formatEuro(item.totalHT)} HT</span>
+                        <span className="font-mono font-bold text-slate-200">
+                          {formatEuro((item.quantity || 0) * (item.unitPriceHT || 0))} HT
+                        </span>
                       </div>
                     </div>
                   ))}
                 </div>
               </div>
-            ))}
+            )}
           </div>
 
           {/* Récapitulatif Financier */}

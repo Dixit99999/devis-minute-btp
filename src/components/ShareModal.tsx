@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import type { Quote, ArtisanProfile } from '../types';
-import { formatEuro, groupItemsByRoom } from '../utils/calculator';
+import { formatEuro, groupItemsByRoom, hasAnyRoomAssigned } from '../utils/calculator';
 import {
   X,
   Share2,
@@ -58,17 +58,28 @@ export const ShareModal: React.FC<ShareModalProps> = ({
 
   // 1. GÉNÉRATION DU DEVIS COMPLET INTÉGRAL (Ligne par ligne)
   const generateDetailedText = () => {
-    const grouped = groupItemsByRoom(quote.items);
+    const hasRooms = hasAnyRoomAssigned(quote.items);
     let itemsText = '';
 
-    Object.entries(grouped).forEach(([room, data]) => {
-      itemsText += `\n📍 ${room.toUpperCase()} :\n`;
-      data.items.forEach((item) => {
-        const qtyUnit = `${item.quantity} ${item.unit}`;
-        itemsText += `  • ${item.designation} (${qtyUnit} x ${formatEuro(item.unitPriceHT)} HT) = ${formatEuro(item.totalHT)} HT (TVA ${item.vatRate}%)\n`;
+    if (hasRooms) {
+      const grouped = groupItemsByRoom(quote.items);
+      grouped.forEach((group) => {
+        itemsText += `\n📍 ${group.roomName.toUpperCase()} :\n`;
+        group.items.forEach((item) => {
+          const qtyUnit = `${item.quantity} ${item.unit}`;
+          const lineHT = (item.quantity || 0) * (item.unitPriceHT || 0);
+          itemsText += `  • ${item.designation} (${qtyUnit} x ${formatEuro(item.unitPriceHT)} HT) = ${formatEuro(lineHT)} HT (TVA ${item.vatRate}%)\n`;
+        });
+        itemsText += `  Sous-total ${group.roomName} : ${formatEuro(group.totalHT)} HT\n`;
       });
-      itemsText += `  Sous-total ${room} : ${formatEuro(data.totalTTC)} TTC\n`;
-    });
+    } else {
+      itemsText += '\n';
+      quote.items.forEach((item) => {
+        const qtyUnit = `${item.quantity} ${item.unit}`;
+        const lineHT = (item.quantity || 0) * (item.unitPriceHT || 0);
+        itemsText += `• ${item.designation} (${qtyUnit} x ${formatEuro(item.unitPriceHT)} HT) = ${formatEuro(lineHT)} HT (TVA ${item.vatRate}%)\n`;
+      });
+    }
 
     const signatureStatus =
       quote.status === 'signe' || quote.status === 'acompte_paye'

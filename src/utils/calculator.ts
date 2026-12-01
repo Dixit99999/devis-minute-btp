@@ -104,8 +104,31 @@ export function generateCreditNoteNumber(existingCount: number): string {
   return `AV-${currentYear}-${sequence}`;
 }
 
+export const UNCATEGORIZED_ROOM_LABEL = 'Prestations générales / Divers';
+
+/**
+ * Normalise le nom de la zone/pièce d'une ligne.
+ * Retourne une chaîne vide "" si aucune zone explicite n'est renseignée.
+ */
+export function getNormalizedRoom(room?: string | null): string {
+  const trimmed = (room || '').trim();
+  if (!trimmed) return '';
+  if (/^(?:g[ée]n[ée]ral|prestations?\s+g[ée]n[ée]rales?(?:\s*\/\s*divers)?)$/i.test(trimmed)) {
+    return '';
+  }
+  return trimmed;
+}
+
+/**
+ * Indique si au moins une ligne du devis possède une zone/pièce explicitement renseignée.
+ */
+export function hasAnyRoomAssigned(items: QuoteItem[]): boolean {
+  return items.some((item) => getNormalizedRoom(item.room).length > 0);
+}
+
 export interface RoomGroup {
   roomName: string;
+  isUncategorized: boolean;
   items: QuoteItem[];
   totalHT: number;
   totalTVA: number;
@@ -113,34 +136,61 @@ export interface RoomGroup {
 }
 
 export function groupItemsByRoom(items: QuoteItem[]): RoomGroup[] {
-  const groups: { [key: string]: QuoteItem[] } = {};
+  const namedGroupsOrder: string[] = [];
+  const namedGroupsMap = new Map<string, { label: string; items: QuoteItem[] }>();
+  const uncategorizedItems: QuoteItem[] = [];
 
   items.forEach((item) => {
-    const room = item.room?.trim() || 'Prestations Générales';
-    if (!groups[room]) {
-      groups[room] = [];
+    const normalized = getNormalizedRoom(item.room);
+    if (!normalized) {
+      uncategorizedItems.push(item);
+      return;
     }
-    groups[room].push(item);
+    const key = normalized.toLowerCase();
+    const existing = namedGroupsMap.get(key);
+    if (existing) {
+      existing.items.push(item);
+    } else {
+      namedGroupsOrder.push(key);
+      namedGroupsMap.set(key, { label: normalized, items: [item] });
+    }
   });
 
-  return Object.entries(groups).map(([roomName, roomItems]) => {
+  const buildGroup = (
+    roomName: string,
+    roomItems: QuoteItem[],
+    isUncategorized: boolean
+  ): RoomGroup => {
     let totalHT = 0;
     let totalTVA = 0;
 
     roomItems.forEach((item) => {
       const itemHT = (item.quantity || 0) * (item.unitPriceHT || 0);
       totalHT += itemHT;
-      totalTVA += itemHT * ((item.vatRate || 10) / 100);
+      const rate = item.vatRate ?? 10;
+      totalTVA += itemHT * (rate / 100);
     });
 
     return {
       roomName,
+      isUncategorized,
       items: roomItems,
       totalHT: Math.round(totalHT * 100) / 100,
       totalTVA: Math.round(totalTVA * 100) / 100,
       totalTTC: Math.round((totalHT + totalTVA) * 100) / 100,
     };
+  };
+
+  const result: RoomGroup[] = namedGroupsOrder.map((key) => {
+    const entry = namedGroupsMap.get(key)!;
+    return buildGroup(entry.label, entry.items, false);
   });
+
+  if (uncategorizedItems.length > 0) {
+    result.push(buildGroup(UNCATEGORIZED_ROOM_LABEL, uncategorizedItems, true));
+  }
+
+  return result;
 }
 
 export function parseVoiceInputToItem(text: string): Partial<QuoteItem> | null {

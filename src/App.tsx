@@ -181,7 +181,6 @@ export function App() {
         id: 'item-3',
         designation: 'Forfait déplacement et évacuation des gravats / ferraille',
         category: 'deplacement',
-        room: 'Prestations Générales',
         quantity: 1,
         unit: 'forfait',
         unitPriceHT: 85,
@@ -472,16 +471,14 @@ export function App() {
   }
 
   return (
-    <div className={`min-h-screen flex flex-col font-sans transition-colors duration-200 ${
-      theme === 'light' ? 'bg-slate-100 text-slate-900 theme-light' : 'bg-slate-950 text-slate-100'
-    }`}>
+    <div className={`min-h-screen flex flex-col font-sans transition-colors duration-200 ${theme === 'light' ? 'bg-slate-100 text-slate-900 theme-light' : 'bg-slate-950 text-slate-100'
+      }`}>
       {/* Bannière d'installation PWA 1-Clic */}
       <PwaInstallBanner />
 
       {/* Navigation Top Bar Mobile-Optimized */}
-      <header className={`sticky top-0 z-30 backdrop-blur-md border-b transition-colors duration-200 ${
-        theme === 'light' ? 'bg-white/95 border-slate-200 shadow-sm' : 'bg-slate-900/95 border-slate-800'
-      }`}>
+      <header className={`sticky top-0 z-30 backdrop-blur-md border-b transition-colors duration-200 ${theme === 'light' ? 'bg-white/95 border-slate-200 shadow-sm' : 'bg-slate-900/95 border-slate-800'
+        }`}>
         <div className="max-w-4xl mx-auto px-2.5 sm:px-4 h-14 flex items-center justify-between w-full">
           {!userEmail ? (
             <div className="flex items-center justify-between w-full gap-2">
@@ -527,11 +524,10 @@ export function App() {
                 <button
                   type="button"
                   onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
-                  className={`p-1.5 rounded-lg border text-xs font-bold transition flex items-center justify-center ${
-                    theme === 'light'
+                  className={`p-1.5 rounded-lg border text-xs font-bold transition flex items-center justify-center ${theme === 'light'
                       ? 'bg-amber-100 border-amber-300 text-amber-900 hover:bg-amber-200 shadow-sm'
                       : 'bg-slate-800 border-slate-700 text-amber-400 hover:bg-slate-700'
-                  }`}
+                    }`}
                   title={theme === 'dark' ? 'Passer en Mode Lumineux (Clair)' : 'Passer en Mode Sombre'}
                 >
                   {theme === 'dark' ? <Sun className="w-3.5 h-3.5" /> : <Moon className="w-3.5 h-3.5" />}
@@ -569,11 +565,10 @@ export function App() {
               <nav className="hidden md:flex items-center gap-1.5">
                 <button
                   onClick={() => setActiveView('landing')}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition ${
-                    activeView === 'landing'
+                  className={`px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition ${activeView === 'landing'
                       ? 'bg-amber-500 text-slate-950 shadow glow-amber'
                       : theme === 'light' ? 'text-slate-600 hover:text-slate-900 hover:bg-slate-100' : 'text-slate-300 hover:text-white hover:bg-slate-800'
-                  }`}
+                    }`}
                   title="Présentation & Simulateur"
                 >
                   <Sparkles className="w-3.5 h-3.5" />
@@ -582,11 +577,10 @@ export function App() {
 
                 <button
                   onClick={() => setActiveView('editor')}
-                  className={`px-3.5 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition ${
-                    activeView === 'editor'
+                  className={`px-3.5 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition ${activeView === 'editor'
                       ? 'bg-amber-500 text-slate-950 shadow glow-amber'
                       : theme === 'light' ? 'text-slate-600 hover:text-slate-900 hover:bg-slate-100' : 'text-slate-300 hover:text-white hover:bg-slate-800'
-                  }`}
+                    }`}
                 >
                   <FileText className="w-3.5 h-3.5" />
                   <span>Devis</span>
@@ -594,11 +588,10 @@ export function App() {
 
                 <button
                   onClick={() => setActiveView('list')}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition ${
-                    activeView === 'list'
+                  className={`px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition ${activeView === 'list'
                       ? 'bg-amber-500 text-slate-950 shadow glow-amber'
                       : theme === 'light' ? 'text-slate-600 hover:text-slate-900 hover:bg-slate-100' : 'text-slate-300 hover:text-white hover:bg-slate-800'
-                  }`}
+                    }`}
                 >
                   <ListFilter className="w-3.5 h-3.5" />
                   <span>Chantiers</span>
@@ -606,11 +599,10 @@ export function App() {
 
                 <button
                   onClick={() => setActiveView('settings')}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition ${
-                    activeView === 'settings'
+                  className={`px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition ${activeView === 'settings'
                       ? 'bg-amber-500 text-slate-950 shadow glow-amber'
                       : theme === 'light' ? 'text-slate-600 hover:text-slate-900 hover:bg-slate-100' : 'text-slate-300 hover:text-white hover:bg-slate-800'
-                  }`}
+                    }`}
                   title="Mon Entreprise"
                 >
                   <Building2 className="w-3.5 h-3.5" />
@@ -635,11 +627,10 @@ export function App() {
                 <button
                   type="button"
                   onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
-                  className={`p-1.5 rounded-lg border text-xs font-bold transition flex items-center justify-center gap-1 ${
-                    theme === 'light'
+                  className={`p-1.5 rounded-lg border text-xs font-bold transition flex items-center justify-center gap-1 ${theme === 'light'
                       ? 'bg-amber-100 border-amber-300 text-amber-900 hover:bg-amber-200 shadow-sm'
                       : 'bg-slate-800 border-slate-700 text-amber-400 hover:bg-slate-700'
-                  }`}
+                    }`}
                   title={theme === 'dark' ? 'Passer en Mode Lumineux (Clair)' : 'Passer en Mode Sombre'}
                 >
                   {theme === 'dark' ? <Sun className="w-3.5 h-3.5" /> : <Moon className="w-3.5 h-3.5" />}
@@ -913,11 +904,10 @@ export function App() {
           <button
             type="button"
             onClick={() => setActiveView('editor')}
-            className={`flex flex-col items-center justify-center py-1 px-3 rounded-xl transition ${
-              activeView === 'editor'
+            className={`flex flex-col items-center justify-center py-1 px-3 rounded-xl transition ${activeView === 'editor'
                 ? 'text-amber-600 dark:text-amber-400 font-black'
                 : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200 font-semibold'
-            }`}
+              }`}
           >
             <div className={`p-1 rounded-lg ${activeView === 'editor' ? 'bg-amber-500/20 text-amber-600 dark:text-amber-400' : ''}`}>
               <FileText className="w-5 h-5" />
@@ -928,11 +918,10 @@ export function App() {
           <button
             type="button"
             onClick={() => setActiveView('list')}
-            className={`flex flex-col items-center justify-center py-1 px-3 rounded-xl transition ${
-              activeView === 'list'
+            className={`flex flex-col items-center justify-center py-1 px-3 rounded-xl transition ${activeView === 'list'
                 ? 'text-amber-600 dark:text-amber-400 font-black'
                 : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200 font-semibold'
-            }`}
+              }`}
           >
             <div className={`p-1 rounded-lg ${activeView === 'list' ? 'bg-amber-500/20 text-amber-600 dark:text-amber-400' : ''}`}>
               <ListFilter className="w-5 h-5" />
@@ -943,11 +932,10 @@ export function App() {
           <button
             type="button"
             onClick={() => setActiveView('settings')}
-            className={`flex flex-col items-center justify-center py-1 px-3 rounded-xl transition ${
-              activeView === 'settings'
+            className={`flex flex-col items-center justify-center py-1 px-3 rounded-xl transition ${activeView === 'settings'
                 ? 'text-amber-600 dark:text-amber-400 font-black'
                 : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200 font-semibold'
-            }`}
+              }`}
           >
             <div className={`p-1 rounded-lg ${activeView === 'settings' ? 'bg-amber-500/20 text-amber-600 dark:text-amber-400' : ''}`}>
               <Building2 className="w-5 h-5" />
@@ -958,11 +946,10 @@ export function App() {
           <button
             type="button"
             onClick={() => setActiveView('landing')}
-            className={`flex flex-col items-center justify-center py-1 px-3 rounded-xl transition ${
-              activeView === 'landing'
+            className={`flex flex-col items-center justify-center py-1 px-3 rounded-xl transition ${activeView === 'landing'
                 ? 'text-amber-600 dark:text-amber-400 font-black'
                 : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200 font-semibold'
-            }`}
+              }`}
           >
             <div className={`p-1 rounded-lg ${activeView === 'landing' ? 'bg-amber-500/20 text-amber-600 dark:text-amber-400' : ''}`}>
               <Sparkles className="w-5 h-5" />

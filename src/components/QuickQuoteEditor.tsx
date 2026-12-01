@@ -9,7 +9,13 @@ import type {
   QuotePhoto,
 } from '../types';
 import { PRESET_CATALOG } from '../data/presets';
-import { calculateTotals, formatEuro, groupItemsByRoom } from '../utils/calculator';
+import {
+  calculateTotals,
+  formatEuro,
+  groupItemsByRoom,
+  hasAnyRoomAssigned,
+  getNormalizedRoom,
+} from '../utils/calculator';
 import { parseContinuousVoiceSpeech, mergeOverlappingTranscripts } from '../utils/voiceParser';
 import { MicrophonePermissionModal } from './MicrophonePermissionModal';
 import { PhotoUploadSection } from './PhotoUploadSection';
@@ -49,6 +55,7 @@ import {
   CreditCard,
   Receipt,
   CheckCircle2,
+  X,
 } from 'lucide-react';
 import confetti from 'canvas-confetti';
 
@@ -861,17 +868,23 @@ export const QuickQuoteEditor: React.FC<QuickQuoteEditorProps> = ({
       {/* Vue 1 : Liste des Lignes du Devis avec Stepper "+" et "-" Tactile */}
       {activeTab === 'editor' && (
         <div className="space-y-2.5">
-          {/* Synthèse par Pièce / Zone si présente */}
-          {quote.items.some((i) => i.room) && (
+          {/* Synthèse par Pièce / Zone (uniquement si au moins une ligne possède une zone) */}
+          {hasAnyRoomAssigned(quote.items) && (
             <div className="p-3 bg-white dark:bg-slate-900/60 rounded-xl border border-slate-200 dark:border-slate-800 flex items-center gap-2 overflow-x-auto custom-scrollbar text-xs shadow-xs">
-              <span className="text-[10px] text-slate-700 dark:text-slate-400 font-bold uppercase shrink-0">Sous-totaux Zones :</span>
+              <span className="text-[10px] text-slate-700 dark:text-slate-400 font-bold uppercase shrink-0">Sous-totaux Zones (HT) :</span>
               {groupItemsByRoom(quote.items).map((g) => (
                 <div
                   key={g.roomName}
-                  className="px-2.5 py-1 rounded-lg bg-amber-50/70 dark:bg-slate-800/90 border border-amber-200 dark:border-slate-700/60 shrink-0 flex items-center gap-1.5"
+                  className={`px-2.5 py-1 rounded-lg border shrink-0 flex items-center gap-1.5 ${
+                    g.isUncategorized
+                      ? 'bg-slate-100/80 dark:bg-slate-800/60 border-slate-300 dark:border-slate-700'
+                      : 'bg-amber-50/70 dark:bg-slate-800/90 border-amber-200 dark:border-slate-700/60'
+                  }`}
                 >
                   <span className="text-slate-800 dark:text-slate-300 font-semibold">{g.roomName} :</span>
-                  <span className="font-mono font-black text-amber-700 dark:text-amber-400">{formatEuro(g.totalTTC)}</span>
+                  <span className={`font-mono font-black ${g.isUncategorized ? 'text-slate-700 dark:text-slate-300' : 'text-amber-700 dark:text-amber-400'}`}>
+                    {formatEuro(g.totalHT)} HT
+                  </span>
                 </div>
               ))}
             </div>
@@ -914,33 +927,82 @@ export const QuickQuoteEditor: React.FC<QuickQuoteEditorProps> = ({
                   </button>
                 </div>
 
-                {/* Ligne 2 : Sélection de la Pièce / Zone */}
-                <div className="flex items-center gap-2 pt-1 border-t border-slate-200 dark:border-slate-800/60">
-                  <span className="text-[10px] text-slate-700 dark:text-slate-300 font-bold shrink-0">Zone / Pièce :</span>
-                  <div className="flex-1 flex items-center gap-1.5 overflow-x-auto pb-0.5 custom-scrollbar">
-                    {['Général', 'Cuisine', 'Salle de bain', 'Salon', 'Chambre', 'WC', 'Extérieur'].map((r) => (
-                      <button
-                        key={r}
-                        type="button"
-                        onClick={() => handleItemChange(item.id, 'room', r === 'Général' ? undefined : r)}
-                        className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition shrink-0 ${
-                          (item.room === r || (!item.room && r === 'Général'))
-                            ? 'bg-amber-500 text-slate-950 font-black shadow-xs ring-1 ring-amber-600/30'
-                            : 'bg-white hover:bg-amber-50/50 text-slate-700 border border-slate-300 dark:bg-slate-800 dark:hover:bg-slate-700 dark:text-slate-300 dark:border-slate-700 shadow-xs'
-                        }`}
-                      >
-                        {r}
-                      </button>
-                    ))}
-                    <input
-                      type="text"
-                      placeholder="Autre pièce..."
-                      value={item.room && !['Cuisine', 'Salle de bain', 'Salon', 'Chambre', 'WC', 'Extérieur'].includes(item.room) ? item.room : ''}
-                      onChange={(e) => handleItemChange(item.id, 'room', e.target.value || undefined)}
-                      className="bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-lg px-2.5 py-1 text-[11px] text-slate-900 dark:text-white font-medium w-28 outline-none focus:border-amber-500 shadow-xs"
-                    />
-                  </div>
-                </div>
+                {/* Ligne 2 : Sélection de la Pièce / Zone (optionnelle, désélectionnable et éditable librement) */}
+                {(() => {
+                  const presetRooms = ['Cuisine', 'Salle de bain', 'Salon', 'Chambre', 'WC', 'Extérieur'];
+                  const normalizedRoom = getNormalizedRoom(item.room);
+                  const displayInputValue = normalizedRoom.length > 0 ? (item.room || '') : '';
+                  const isCustomRoom =
+                    normalizedRoom.length > 0 &&
+                    !presetRooms.some((p) => p.toLowerCase() === normalizedRoom.toLowerCase());
+
+                  return (
+                    <div className="flex flex-wrap sm:flex-nowrap items-center gap-2 pt-1.5 border-t border-slate-200 dark:border-slate-800/60">
+                      <span className="text-[10px] text-slate-700 dark:text-slate-300 font-bold shrink-0">
+                        Zone / Pièce :
+                      </span>
+                      <div className="flex-1 flex items-center gap-1.5 overflow-x-auto pb-0.5 custom-scrollbar">
+                        {presetRooms.map((r) => {
+                          const isActive =
+                            normalizedRoom.length > 0 &&
+                            normalizedRoom.toLowerCase() === r.toLowerCase();
+                          return (
+                            <button
+                              key={r}
+                              type="button"
+                              onClick={() =>
+                                handleItemChange(item.id, 'room', isActive ? undefined : r)
+                              }
+                              title={
+                                isActive
+                                  ? `Cliquer pour retirer la zone "${r}"`
+                                  : `Attribuer la zone "${r}"`
+                              }
+                              className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition shrink-0 cursor-pointer ${
+                                isActive
+                                  ? 'bg-amber-500 text-slate-950 font-black shadow-xs ring-1 ring-amber-600/30'
+                                  : 'bg-white hover:bg-amber-50/50 text-slate-700 border border-slate-300 dark:bg-slate-800 dark:hover:bg-slate-700 dark:text-slate-300 dark:border-slate-700 shadow-xs'
+                              }`}
+                            >
+                              {r}
+                            </button>
+                          );
+                        })}
+
+                        <div className="relative flex items-center shrink-0">
+                          <input
+                            type="text"
+                            placeholder="Nom libre (ex: Buanderie)..."
+                            value={displayInputValue}
+                            onChange={(e) => {
+                              const raw = e.target.value;
+                              handleItemChange(item.id, 'room', raw.trim().length === 0 ? undefined : raw);
+                            }}
+                            onBlur={(e) => {
+                              const trimmed = getNormalizedRoom(e.target.value);
+                              handleItemChange(item.id, 'room', trimmed || undefined);
+                            }}
+                            className={`rounded-lg pl-2.5 pr-6 py-1 text-[11px] font-semibold w-40 outline-none shadow-xs transition ${
+                              isCustomRoom
+                                ? 'bg-amber-50 dark:bg-amber-500/15 border-2 border-amber-500 text-slate-950 dark:text-amber-200'
+                                : 'bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-white focus:border-amber-500'
+                            }`}
+                          />
+                          {normalizedRoom.length > 0 && (
+                            <button
+                              type="button"
+                              onClick={() => handleItemChange(item.id, 'room', undefined)}
+                              title="Effacer la zone de cette ligne"
+                              className="absolute right-1.5 p-0.5 text-slate-400 hover:text-rose-500 transition cursor-pointer"
+                            >
+                              <X className="w-3 h-3" />
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })()}
 
                 {/* Champs Chiffrage & Stepper Tactile Pouce Mobile-Friendly */}
                 <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 items-end text-xs">

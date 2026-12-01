@@ -1,6 +1,6 @@
 import React, { useRef, useState } from 'react';
 import type { Quote, ArtisanProfile } from '../types';
-import { formatEuro, groupItemsByRoom } from '../utils/calculator';
+import { formatEuro, groupItemsByRoom, hasAnyRoomAssigned } from '../utils/calculator';
 import { generateFacturXXml, downloadFile } from '../utils/accountingExport';
 import {
   X,
@@ -65,6 +65,8 @@ export const QuotePDFModal: React.FC<QuotePDFModalProps> = ({
     : 'Même adresse que le client';
 
   const clientPhotos = (quote.photos || []).filter((p) => p.includeInPdf);
+  const hasRooms = hasAnyRoomAssigned(quote.items);
+  const roomGroups = hasRooms ? groupItemsByRoom(quote.items) : [];
 
   const handleDownloadPDF = async () => {
     if (!printRef.current) return;
@@ -302,20 +304,36 @@ export const QuotePDFModal: React.FC<QuotePDFModalProps> = ({
                 Détail des Prestations {quote.docType === 'avoir' ? "faisant l'objet de l'avoir" : `(${quote.items.length})`}
               </span>
 
-              {quote.items.some((i) => i.room) ? (
-                // Regroupement par Pièce / Zone
-                <div className="space-y-3">
-                  {groupItemsByRoom(quote.items).map((group) => (
-                    <div key={group.roomName} className="space-y-1.5">
-                      <div className="flex items-center justify-between px-2 py-1 bg-amber-500/10 border border-amber-500/20 rounded-lg text-xs font-bold text-amber-900">
-                        <span>Lot / Pièce : {group.roomName}</span>
-                        <span className="font-mono text-amber-800">{formatEuro(group.totalHT)} HT</span>
+              {hasRooms ? (
+                // Cas B : Regroupement par Zone / Pièce avec en-tête et sous-total HT (+ section finale discrète si lignes sans zone)
+                <div className="space-y-3.5">
+                  {roomGroups.map((group) => (
+                    <div
+                      key={group.roomName}
+                      className={`rounded-xl border overflow-hidden ${
+                        group.isUncategorized
+                          ? 'border-slate-200 bg-slate-50/60'
+                          : 'border-amber-200/80 bg-white'
+                      }`}
+                    >
+                      <div
+                        className={`flex items-center justify-between px-3 py-2 text-xs font-bold uppercase tracking-wider ${
+                          group.isUncategorized
+                            ? 'bg-slate-100 text-slate-600 border-b border-slate-200'
+                            : 'bg-amber-50 text-amber-950 border-b border-amber-200/80'
+                        }`}
+                      >
+                        <span>{group.roomName}</span>
+                        <span className="text-[10px] font-semibold normal-case opacity-75">
+                          {group.items.length} prestation{group.items.length > 1 ? 's' : ''}
+                        </span>
                       </div>
-                      <div className="space-y-1.5">
+
+                      <div className="divide-y divide-slate-200/80">
                         {group.items.map((item, idx) => (
                           <div
                             key={item.id || idx}
-                            className="p-2.5 bg-slate-50 border border-slate-200 rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-2"
+                            className="p-2.5 bg-white flex flex-col sm:flex-row sm:items-center justify-between gap-2"
                           >
                             <div className="flex-1">
                               <p className="font-bold text-slate-900 text-xs">{item.designation}</p>
@@ -331,10 +349,22 @@ export const QuotePDFModal: React.FC<QuotePDFModalProps> = ({
                           </div>
                         ))}
                       </div>
+
+                      <div
+                        className={`flex items-center justify-between px-3 py-1.5 text-[11px] font-bold border-t ${
+                          group.isUncategorized
+                            ? 'bg-slate-100/80 text-slate-700 border-slate-200'
+                            : 'bg-amber-50/50 text-amber-900 border-amber-200/70'
+                        }`}
+                      >
+                        <span>Sous-total {group.roomName} (HT)</span>
+                        <span className="font-mono font-black">{formatEuro(group.totalHT)} HT</span>
+                      </div>
                     </div>
                   ))}
                 </div>
               ) : (
+                // Cas A : Aucune zone renseignée -> liste plate simple, sans titre de zone ni mention "Général"
                 <div className="space-y-2">
                   {quote.items.map((item, idx) => (
                     <div
@@ -571,19 +601,22 @@ export const QuotePDFModal: React.FC<QuotePDFModalProps> = ({
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-200 text-[11px]">
-                    {quote.items.some((i) => i.room) ? (
-                      groupItemsByRoom(quote.items).map((group) => (
+                    {hasRooms ? (
+                      roomGroups.map((group) => (
                         <React.Fragment key={group.roomName}>
-                          <tr className="bg-amber-100/70 font-bold text-[10px] text-amber-900">
-                            <td colSpan={5} className="py-1.5 px-3 uppercase tracking-wider">
-                              Lot / Pièce : {group.roomName}
-                            </td>
-                            <td className="py-1.5 px-3 text-right font-mono font-bold">
-                              {formatEuro(group.totalHT)}
+                          <tr
+                            className={
+                              group.isUncategorized
+                                ? 'bg-slate-100 font-bold text-[10px] text-slate-600'
+                                : 'bg-amber-100/80 font-bold text-[10px] text-amber-950'
+                            }
+                          >
+                            <td colSpan={6} className="py-2 px-3 uppercase tracking-wider">
+                              {group.roomName}
                             </td>
                           </tr>
                           {group.items.map((item, idx) => (
-                            <tr key={idx} className={idx % 2 === 0 ? 'bg-white' : 'bg-slate-50'}>
+                            <tr key={item.id || idx} className={idx % 2 === 0 ? 'bg-white' : 'bg-slate-50'}>
                               <td className="py-2 px-3 pl-5 font-medium text-slate-900">{item.designation}</td>
                               <td className="py-2 px-2 text-center">{item.quantity}</td>
                               <td className="py-2 px-2 text-center text-slate-500">{item.unit}</td>
@@ -594,11 +627,25 @@ export const QuotePDFModal: React.FC<QuotePDFModalProps> = ({
                               </td>
                             </tr>
                           ))}
+                          <tr
+                            className={
+                              group.isUncategorized
+                                ? 'bg-slate-100/70 font-bold text-[10px] text-slate-700'
+                                : 'bg-amber-50/70 font-bold text-[10px] text-amber-900'
+                            }
+                          >
+                            <td colSpan={5} className="py-1.5 px-3 text-right">
+                              Sous-total {group.roomName} (HT)
+                            </td>
+                            <td className="py-1.5 px-3 text-right font-mono font-black">
+                              {formatEuro(group.totalHT)}
+                            </td>
+                          </tr>
                         </React.Fragment>
                       ))
                     ) : (
                       quote.items.map((item, index) => (
-                        <tr key={index} className={index % 2 === 0 ? 'bg-white' : 'bg-slate-50'}>
+                        <tr key={item.id || index} className={index % 2 === 0 ? 'bg-white' : 'bg-slate-50'}>
                           <td className="py-2.5 px-3 font-medium text-slate-900">{item.designation}</td>
                           <td className="py-2.5 px-2 text-center">{item.quantity}</td>
                           <td className="py-2.5 px-2 text-center text-slate-500">{item.unit}</td>
