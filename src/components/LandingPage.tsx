@@ -96,7 +96,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onStartFreeTrial, onOp
             <CheckCircle2 className="w-4 h-4 text-emerald-400" /> Fonctionne 100% hors-ligne
           </span>
           <span className="flex items-center gap-1.5 text-amber-300 font-semibold">
-            <ShieldCheck className="w-4 h-4 text-amber-400" /> Prêt Factur-X 2026/2027 & Compatible Pennylane
+            <ShieldCheck className="w-4 h-4 text-amber-400" /> Devis PDF A4 conformes (Décennale, AGEC, TVA)
           </span>
         </div>
       </section>
@@ -405,15 +405,17 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onStartFreeTrial, onOp
           {billingPeriod === 'monthly' ? (
             <div>
               <div className="text-4xl font-mono font-black text-white">
-                59 € <span className="text-sm font-sans font-normal text-slate-400">/ mois HT</span>
+                59 € <span className="text-sm font-sans font-normal text-slate-400">/ mois</span>
               </div>
+              <p className="text-[10px] text-slate-400 mt-0.5">TVA non applicable, art. 293 B du CGI</p>
               <p className="text-xs text-emerald-400 font-bold mt-1">14 jours d'essai 100% gratuit • Annulable en 1 clic</p>
             </div>
           ) : (
             <div>
               <div className="text-4xl font-mono font-black text-amber-400">
-                564 € <span className="text-sm font-sans font-normal text-slate-300">/ an HT</span>
+                564 € <span className="text-sm font-sans font-normal text-slate-300">/ an</span>
               </div>
+              <p className="text-[10px] text-slate-400 mt-0.5">TVA non applicable, art. 293 B du CGI</p>
               <div className="text-xs text-emerald-400 font-bold mt-1">
                 (soit 47 € / mois • 2 mois offerts)
               </div>
@@ -437,7 +439,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onStartFreeTrial, onOp
           </li>
           <li className="flex items-center gap-2">
             <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
-            <span>Encaissement CB & QR Code Stripe</span>
+            <span>Suivi d'acompte (Virement RIB, Lien & QR Code)</span>
           </li>
           <li className="flex items-center gap-2">
             <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
@@ -446,7 +448,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onStartFreeTrial, onOp
           <li className="flex items-center gap-2">
             <CheckCircle2 className="w-4 h-4 text-amber-400 shrink-0" />
             <span className="font-semibold text-amber-200">
-              Export Factur-X (EN 16931), FEC & Compatible Pennylane 2026 inclus
+              Export PDF A4 conforme (Décennale, AGEC, Signature eIDAS)
             </span>
           </li>
         </ul>

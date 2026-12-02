@@ -761,13 +761,12 @@ export const QuickQuoteEditor: React.FC<QuickQuoteEditorProps> = ({
             <>
               <span className="w-2.5 h-2.5 rounded-full bg-white animate-ping" />
               <MicOff className="w-4 h-4" />
-              <span>Arrêter & Analyser (OFF)</span>
+              <span>Arrêter et analyser</span>
             </>
           ) : (
             <>
               <Mic className="w-4 h-4" />
-              <span>Dictée vocale continue</span>
-              <span className="text-[10px] bg-slate-950/20 px-1.5 py-0.5 rounded font-black uppercase">ON</span>
+              <span>Dicter le devis</span>
             </>
           )}
         </button>
@@ -1248,7 +1247,7 @@ export const QuickQuoteEditor: React.FC<QuickQuoteEditorProps> = ({
                         <div className="relative flex items-center shrink-0">
                           <input
                             type="text"
-                            placeholder="Nom libre (ex: Buanderie)..."
+                            placeholder="Autre pièce..."
                             value={displayInputValue}
                             onChange={(e) => {
                               const raw = e.target.value;
@@ -1258,7 +1257,7 @@ export const QuickQuoteEditor: React.FC<QuickQuoteEditorProps> = ({
                               const trimmed = getNormalizedRoom(e.target.value);
                               handleItemChange(item.id, 'room', trimmed || undefined);
                             }}
-                            className={`rounded-lg pl-2.5 pr-6 py-1 text-[11px] font-semibold w-40 outline-none shadow-xs transition ${
+                            className={`rounded-lg pl-2.5 pr-6 py-1 text-[11px] font-semibold w-36 sm:w-44 outline-none shadow-xs transition ${
                               isCustomRoom
                                 ? 'bg-amber-50 dark:bg-amber-500/15 border-2 border-amber-500 text-slate-950 dark:text-amber-200'
                                 : 'bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-white focus:border-amber-500'

@@ -19,6 +19,7 @@ interface ClientSignViewProps {
   artisan: ArtisanProfile;
   onSignComplete: (signedQuote: Quote) => void;
   onBackToApp?: () => void;
+  isClientMode?: boolean;
 }
 
 export const ClientSignView: React.FC<ClientSignViewProps> = ({
@@ -26,11 +27,12 @@ export const ClientSignView: React.FC<ClientSignViewProps> = ({
   artisan,
   onSignComplete,
   onBackToApp,
+  isClientMode = false,
 }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [isDrawing, setIsDrawing] = useState(false);
   const [hasDrawn, setHasDrawn] = useState(false);
-  const [acceptedTerms, setAcceptedTerms] = useState(true);
+  const [acceptedTerms, setAcceptedTerms] = useState(false);
   const [isSigned, setIsSigned] = useState(Boolean(quote.signatureDataUrl));
   const [signedAt, setSignedAt] = useState<string>(quote.signedAt || '');
   const [signatureData, setSignatureData] = useState<string>(quote.signatureDataUrl || '');
@@ -402,36 +404,52 @@ export const ClientSignView: React.FC<ClientSignViewProps> = ({
             </div>
           )}
 
-          {/* Option de Règlement d'Acompte en ligne immédiat */}
-          {showPaymentOption && (
+          {/* Option de Règlement d'Acompte réelle (Lien externe de l'artisan ou Virement IBAN) */}
+          {showPaymentOption && (artisan.externalPaymentLink?.trim() || artisan.ribIban?.trim()) && (
             <div className="bg-gradient-to-br from-amber-500/10 to-slate-900 p-5 rounded-3xl border border-amber-500/30 space-y-3 animate-in fade-in">
               <div className="flex items-center gap-2 text-amber-400 font-black text-sm">
                 <CreditCard className="w-5 h-5" />
-                <span>Régler l'Acompte de Démarrage en Ligne</span>
+                <span>Règlement de l'Acompte de Démarrage ({formatEuro(quote.depositAmountTTC)} TTC)</span>
               </div>
-              <p className="text-xs text-slate-300 leading-relaxed">
-                Vous pouvez régler votre acompte de <strong>{formatEuro(quote.depositAmountTTC)} TTC</strong> dès maintenant par Carte Bancaire ou Apple Pay pour bloquer l'intervention.
-              </p>
-              <button
-                type="button"
-                onClick={() => alert(`Redirection sécurisée vers le règlement d'acompte de ${formatEuro(quote.depositAmountTTC)} TTC...`)}
-                className="w-full py-3 bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-xs rounded-xl shadow-lg glow-amber transition flex items-center justify-center gap-2"
-              >
-                <span>Payer l'Acompte ({formatEuro(quote.depositAmountTTC)})</span>
-                <ArrowRight className="w-4 h-4" />
-              </button>
+              {artisan.externalPaymentLink?.trim() && /^https?:\/\//i.test(artisan.externalPaymentLink.trim()) && (
+                <a
+                  href={artisan.externalPaymentLink.trim()}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="w-full py-3 bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-xs rounded-xl shadow-lg glow-amber transition flex items-center justify-center gap-2"
+                >
+                  <span>Régler l'acompte en ligne ({formatEuro(quote.depositAmountTTC)})</span>
+                  <ArrowRight className="w-4 h-4" />
+                </a>
+              )}
+              {artisan.ribIban?.trim() && (
+                <div className="p-3 bg-slate-950/80 rounded-xl border border-slate-800 text-xs text-slate-300 space-y-1">
+                  <p className="font-bold text-slate-200">Règlement par virement bancaire :</p>
+                  <p className="font-mono text-[11px] text-amber-300 break-all">
+                    IBAN : {artisan.ribIban} {artisan.ribBic ? `• BIC : ${artisan.ribBic}` : ''}
+                  </p>
+                  <p className="text-[10px] text-slate-400">Référence : Devis {quote.number}</p>
+                </div>
+              )}
             </div>
           )}
 
           {/* Mentions Légales & Garantie Décennale */}
           <div className="pt-3 border-t border-slate-800/80 text-[10px] text-slate-400 space-y-1">
-            <p><strong>Garantie Décennale :</strong> {artisan.decennaleCompany} (Police N° {artisan.decennalePoliceNumber})</p>
-            <p><strong>SIRET :</strong> {artisan.siret} • {artisan.companyName}, {artisan.address} {artisan.postalCode} {artisan.city}</p>
+            <p>
+              <strong>Garantie Décennale :</strong> {artisan.decennaleCompany}
+              {artisan.decennaleAddress ? ` (${artisan.decennaleAddress})` : ''} — Police N° {artisan.decennalePoliceNumber} — Couverture : {artisan.decennaleCoverageArea || 'France métropolitaine'}.
+            </p>
+            <p>
+              <strong>{artisan.companyName}</strong>
+              {artisan.legalFormAndCapital ? ` (${artisan.legalFormAndCapital})` : artisan.isAutoEntrepreneur ? ' (Entrepreneur Individuel)' : ''} • SIRET : {artisan.siret} • {artisan.address} {artisan.postalCode} {artisan.city}
+              {artisan.isAutoEntrepreneur ? ' • TVA non applicable, art. 293 B du CGI' : ''}
+            </p>
           </div>
         </div>
 
-        {/* Bouton retour si utilisé en mode démonstration */}
-        {onBackToApp && (
+        {/* Bouton retour affiché UNIQUEMENT en mode test artisan (jamais en mode client ?sign=...) */}
+        {!isClientMode && onBackToApp && (
           <div className="text-center pt-2">
             <button
               type="button"

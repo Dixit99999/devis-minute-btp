@@ -1,7 +1,6 @@
 import React, { useRef, useState } from 'react';
 import type { Quote, ArtisanProfile } from '../types';
 import { formatEuro, groupItemsByRoom, hasAnyRoomAssigned } from '../utils/calculator';
-import { generateFacturXXml, downloadFile } from '../utils/accountingExport';
 import {
   X,
   Download,
@@ -10,7 +9,6 @@ import {
   CheckCircle2,
   Shield,
   FileText,
-  FileCode,
   CreditCard,
   User,
   MapPin,
@@ -67,6 +65,14 @@ export const QuotePDFModal: React.FC<QuotePDFModalProps> = ({
   const clientPhotos = (quote.photos || []).filter((p) => p.includeInPdf);
   const hasRooms = hasAnyRoomAssigned(quote.items);
   const roomGroups = hasRooms ? groupItemsByRoom(quote.items) : [];
+  const isDevis = !quote.docType || quote.docType === 'devis';
+  const legalFormDisplay =
+    artisan.legalFormAndCapital?.trim() ||
+    (artisan.isAutoEntrepreneur ? 'Entrepreneur Individuel (EI)' : '');
+  const wasteNote =
+    artisan.wasteManagementNote !== undefined
+      ? artisan.wasteManagementNote.trim()
+      : 'Évacuation et tri des déchets de chantier en déchetterie agréée inclus selon devis, ou laissés à la charge du client.';
 
   const handleDownloadPDF = async () => {
     if (!printRef.current) return;
@@ -105,16 +111,6 @@ export const QuotePDFModal: React.FC<QuotePDFModalProps> = ({
     } finally {
       setIsGenerating(false);
     }
-  };
-
-  const handleDownloadFacturXXml = () => {
-    const xml = generateFacturXXml(quote, artisan);
-    const docNum = quote.creditNoteNumber || quote.invoiceNumber || quote.number;
-    downloadFile(
-      xml,
-      `Factur-X_EN16931_${docNum}_${(quote.client.name || 'Client').replace(/\s+/g, '_')}.xml`,
-      'application/xml;charset=utf-8;'
-    );
   };
 
   const handleShareWhatsApp = () => {
@@ -229,15 +225,6 @@ export const QuotePDFModal: React.FC<QuotePDFModalProps> = ({
               <Download className="w-3.5 h-3.5" />
               {isGenerating ? 'Export...' : 'PDF'}
             </button>
-
-            <button
-              onClick={handleDownloadFacturXXml}
-              title="Télécharger le fichier XML Factur-X (Norme EN 16931 - Compatible Pennylane & Réforme 2026/2027)"
-              className="py-2 px-3 bg-slate-800 hover:bg-slate-700 text-amber-300 border border-amber-500/40 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition"
-            >
-              <FileCode className="w-3.5 h-3.5 text-amber-400" />
-              Factur-X (.xml)
-            </button>
           </div>
         </div>
 
@@ -252,11 +239,23 @@ export const QuotePDFModal: React.FC<QuotePDFModalProps> = ({
               <div>
                 <span className="text-[10px] font-bold text-amber-600 uppercase tracking-wider block">Artisan Émetteur</span>
                 <h2 className="text-base font-black text-slate-900 uppercase">{artisan.companyName}</h2>
-                <p className="font-semibold text-slate-700 text-xs">{artisan.trade}</p>
+                <p className="font-semibold text-slate-700 text-xs">
+                  {artisan.trade}
+                  {legalFormDisplay ? ` • ${legalFormDisplay}` : ''}
+                </p>
                 <div className="text-[11px] text-slate-500 mt-1 space-y-0.5">
-                  <p>{artisan.artisanName} • {artisan.phone}</p>
+                  <p>{artisan.artisanName} • Tél : {artisan.phone}{artisan.email ? ` • ${artisan.email}` : ''}</p>
                   <p>{artisan.address}, {artisan.postalCode} {artisan.city}</p>
-                  <p className="text-[10px]">SIRET : {artisan.siret} | TVA : {artisan.tvaIntra}</p>
+                  <p className="text-[10px]">
+                    SIRET : {artisan.siret}
+                    {artisan.rcsOrRma ? ` • ${artisan.rcsOrRma}` : ''}
+                    {!artisan.isAutoEntrepreneur && artisan.tvaIntra ? ` • TVA : ${artisan.tvaIntra}` : ''}
+                  </p>
+                  {artisan.isAutoEntrepreneur && (
+                    <p className="text-[10px] font-bold text-slate-700">
+                      TVA non applicable, art. 293 B du CGI
+                    </p>
+                  )}
                 </div>
               </div>
 
@@ -264,9 +263,14 @@ export const QuotePDFModal: React.FC<QuotePDFModalProps> = ({
                 <div className="text-amber-400 font-mono font-black text-sm uppercase">
                   {docTitle}
                 </div>
+                {isDevis && (
+                  <p className="text-[10px] font-bold text-amber-300 uppercase tracking-wide">
+                    Devis gratuit
+                  </p>
+                )}
                 <p className="text-[10px] text-slate-300">Date : <strong>{quote.createdAt}</strong></p>
                 <p className="text-[10px] text-slate-300">Validité : <strong>{quote.validUntil}</strong></p>
-                <div className="pt-1 flex items-center gap-1 text-[10px] font-bold text-emerald-400">
+                <div className="pt-1 flex items-center sm:justify-end gap-1 text-[10px] font-bold text-emerald-400">
                   <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
                   {quote.status === 'signe' || quote.status === 'acompte_paye' ? 'Validé & Signé' : 'En cours'}
                 </div>
@@ -477,31 +481,54 @@ export const QuotePDFModal: React.FC<QuotePDFModalProps> = ({
               </div>
             </div>
 
-            {/* Modalités de paiement & IBAN pour facture de solde */}
-            {quote.docType === 'facture_solde' && artisan.ribIban && (
+            {/* Modalités de paiement & IBAN (Devis Acompte ou Facture Solde) */}
+            {artisan.ribIban && (
               <div className="p-3 bg-blue-50 rounded-xl border border-blue-200 text-[11px] text-slate-700 space-y-1">
                 <div className="flex items-center gap-1.5 font-bold text-blue-900">
                   <CreditCard className="w-3.5 h-3.5 text-blue-600" />
-                  Règlement du solde par virement bancaire :
+                  {quote.docType === 'facture_solde'
+                    ? 'Règlement du solde par virement bancaire :'
+                    : `Règlement de l'acompte (${quote.depositPercent}%) par virement bancaire :`}
                 </div>
-                <div className="font-mono text-xs font-semibold text-slate-900">
+                <div className="font-mono text-xs font-semibold text-slate-900 break-all">
                   IBAN : {artisan.ribIban} {artisan.ribBic ? `• BIC : ${artisan.ribBic}` : ''}
                 </div>
                 <p className="text-[10px] text-slate-500">
-                  Paiement exigible à réception de facture. Mentionner la réf. {quote.invoiceNumber || quote.number} dans le libellé du virement.
+                  {quote.docType === 'facture_solde'
+                    ? `Paiement exigible à réception de facture. Mentionner la réf. ${quote.invoiceNumber || quote.number} dans le libellé du virement.`
+                    : `Mentionner la réf. Devis ${quote.number} dans le libellé du virement.`}
                 </p>
               </div>
             )}
 
-            {/* Mentions Légales Assurance Décennale */}
-            <div className="p-3 bg-slate-50 rounded-xl border border-slate-200 text-[10px] text-slate-500 space-y-1">
-              <div className="flex items-center gap-1.5 font-bold text-slate-700">
+            {/* Mentions Légales Obligatoires (Décennale, TVA 293 B, Loi AGEC, Médiateur) */}
+            <div className="p-3 bg-slate-50 rounded-xl border border-slate-200 text-[10px] text-slate-600 space-y-1.5">
+              <div className="flex items-center gap-1.5 font-bold text-slate-800">
                 <Shield className="w-3.5 h-3.5 text-amber-600" />
-                Garantie Décennale & RCP Obligatoire :
+                Mentions Légales & Garantie Décennale BTP :
               </div>
               <p>
-                Assureur : <strong>{artisan.decennaleCompany}</strong> • Police n° <strong>{artisan.decennalePoliceNumber}</strong> • Zone : {artisan.decennaleCoverageArea}.
+                <strong>Assurance Décennale & RCP :</strong> {artisan.decennaleCompany}
+                {artisan.decennaleAddress ? ` — ${artisan.decennaleAddress}` : ''} • Police n°{' '}
+                <strong>{artisan.decennalePoliceNumber}</strong> • Zone couverte :{' '}
+                {artisan.decennaleCoverageArea || 'France métropolitaine'}.
               </p>
+              {artisan.isAutoEntrepreneur && (
+                <p className="font-semibold text-slate-800">
+                  TVA non applicable, art. 293 B du CGI.
+                </p>
+              )}
+              {wasteNote && (
+                <p>
+                  <strong>Gestion des déchets (Loi AGEC) :</strong> {wasteNote}
+                </p>
+              )}
+              {artisan.consumerMediator?.trim() && (
+                <p>
+                  <strong>Médiateur de la consommation (clients particuliers) :</strong>{' '}
+                  {artisan.consumerMediator.trim()}
+                </p>
+              )}
             </div>
 
             {/* Signature Accord Client */}
@@ -541,13 +568,24 @@ export const QuotePDFModal: React.FC<QuotePDFModalProps> = ({
                   <h1 className="text-xl font-black text-slate-900 tracking-tight uppercase">
                     {artisan.companyName}
                   </h1>
-                  <p className="text-amber-600 font-bold text-xs mt-0.5">{artisan.trade}</p>
+                  <p className="text-amber-600 font-bold text-xs mt-0.5">
+                    {artisan.trade}
+                    {legalFormDisplay ? ` • ${legalFormDisplay}` : ''}
+                  </p>
                   <div className="mt-2 text-slate-600 text-[11px] leading-relaxed">
                     <p>{artisan.artisanName}</p>
                     <p>{artisan.address}, {artisan.postalCode} {artisan.city}</p>
-                    <p>Tél : <strong>{artisan.phone}</strong> | Email : {artisan.email}</p>
-                    <p className="text-[10px] text-slate-500 mt-1">SIRET : {artisan.siret} • {artisan.rcsOrRma}</p>
-                    <p className="text-[10px] text-slate-500">TVA Intra : {artisan.tvaIntra}</p>
+                    <p>Tél : <strong>{artisan.phone}</strong>{artisan.email ? ` | Email : ${artisan.email}` : ''}</p>
+                    <p className="text-[10px] text-slate-500 mt-1">
+                      SIRET : {artisan.siret}{artisan.rcsOrRma ? ` • ${artisan.rcsOrRma}` : ''}
+                    </p>
+                    {artisan.isAutoEntrepreneur ? (
+                      <p className="text-[10px] font-bold text-slate-700">
+                        TVA non applicable, art. 293 B du CGI
+                      </p>
+                    ) : artisan.tvaIntra ? (
+                      <p className="text-[10px] text-slate-500">TVA Intra : {artisan.tvaIntra}</p>
+                    ) : null}
                   </div>
                 </div>
 
@@ -555,7 +593,12 @@ export const QuotePDFModal: React.FC<QuotePDFModalProps> = ({
                   <div className="inline-block bg-slate-900 text-white px-4 py-1.5 rounded text-sm font-black tracking-wider uppercase">
                     {docTitle}
                   </div>
-                  <div className="mt-3 text-slate-600 text-[11px]">
+                  {isDevis && (
+                    <p className="mt-1.5 text-[10px] font-bold text-amber-700 uppercase tracking-wider">
+                      Devis gratuit
+                    </p>
+                  )}
+                  <div className="mt-2 text-slate-600 text-[11px]">
                     <p>Date d'émission : <strong>{quote.createdAt}</strong></p>
                     <p>Validité de l'offre : <strong>{quote.validUntil}</strong></p>
                   </div>
@@ -755,9 +798,9 @@ export const QuotePDFModal: React.FC<QuotePDFModalProps> = ({
                 </div>
               </div>
 
-              {/* Modalités & Mentions Légales Facturation / Avoir A4 */}
+              {/* Modalités & Mentions Légales Facturation / Avoir / Acompte A4 */}
               {quote.docType === 'avoir' ? (
-                <div className="p-3 bg-rose-50 rounded border border-rose-200 text-[9px] text-rose-900 mb-4 space-y-1">
+                <div className="p-3 bg-rose-50 rounded border border-rose-200 text-[9px] text-rose-900 mb-3 space-y-1">
                   <div className="flex justify-between font-bold">
                     <span>Facture rectifiée : {quote.originalInvoiceNumber || quote.invoiceNumber || 'Facture initiale'}</span>
                     <span>Motif de l'avoir : {quote.creditNoteReason || 'Avoir commercial'}</span>
@@ -767,22 +810,50 @@ export const QuotePDFModal: React.FC<QuotePDFModalProps> = ({
                   </p>
                 </div>
               ) : quote.docType === 'facture_solde' ? (
-                <div className="p-3 bg-slate-50 rounded border border-slate-200 text-[9px] text-slate-600 mb-4 space-y-1">
+                <div className="p-3 bg-slate-50 rounded border border-slate-200 text-[9px] text-slate-600 mb-3 space-y-1">
                   <div className="flex justify-between font-bold text-slate-800">
                     <span>Conditions de règlement : Paiement à réception de facture</span>
-                    <span>{artisan.ribIban ? `IBAN : ${artisan.ribIban} • BIC : ${artisan.ribBic}` : ''}</span>
+                    <span>{artisan.ribIban ? `IBAN : ${artisan.ribIban}${artisan.ribBic ? ` • BIC : ${artisan.ribBic}` : ''}` : ''}</span>
                   </div>
                   <p className="text-[8px] text-slate-500 leading-tight">
                     En cas de retard de paiement, pénalités au taux annuel de 3 fois le taux d'intérêt légal. Indemnité forfaitaire de 40 € pour frais de recouvrement en cas de retard (Code de commerce art. D.441-5). Pas d'escompte pour règlement anticipé.
                   </p>
                 </div>
+              ) : artisan.ribIban ? (
+                <div className="p-2.5 bg-blue-50/70 rounded border border-blue-200 text-[9px] text-slate-700 mb-3 flex flex-wrap items-center justify-between gap-2">
+                  <span className="font-bold text-blue-900">
+                    Règlement de l'acompte ({quote.depositPercent}%) par virement (Réf. Devis {quote.number}) :
+                  </span>
+                  <span className="font-mono font-bold text-slate-900">
+                    IBAN : {artisan.ribIban}{artisan.ribBic ? ` • BIC : ${artisan.ribBic}` : ''}
+                  </span>
+                </div>
               ) : null}
 
-              {/* Décennale A4 */}
-              <div className="p-3 bg-slate-50 rounded border border-slate-200 text-[9px] text-slate-500 mb-6">
+              {/* Pied de page légal compact A4 : Décennale, TVA 293 B, Loi AGEC, Médiateur */}
+              <div className="p-3 bg-slate-50 rounded border border-slate-200 text-[9px] text-slate-600 mb-5 space-y-1 leading-snug">
                 <p>
-                  <strong>Assurance Décennale & RCP :</strong> {artisan.decennaleCompany} • Police n° {artisan.decennalePoliceNumber} • Couverture : {artisan.decennaleCoverageArea}.
+                  <strong>Assurance Décennale & RCP :</strong> {artisan.decennaleCompany}
+                  {artisan.decennaleAddress ? ` — ${artisan.decennaleAddress}` : ''} • Police n°{' '}
+                  <strong>{artisan.decennalePoliceNumber}</strong> • Zone géographique :{' '}
+                  {artisan.decennaleCoverageArea || 'France métropolitaine'}.
                 </p>
+                {artisan.isAutoEntrepreneur && (
+                  <p className="font-bold text-slate-800">
+                    TVA non applicable, art. 293 B du CGI.
+                  </p>
+                )}
+                {wasteNote && (
+                  <p>
+                    <strong>Gestion des déchets (Loi AGEC) :</strong> {wasteNote}
+                  </p>
+                )}
+                {artisan.consumerMediator?.trim() && (
+                  <p>
+                    <strong>Médiateur de la consommation (clients particuliers) :</strong>{' '}
+                    {artisan.consumerMediator.trim()}
+                  </p>
+                )}
               </div>
 
               {/* Signatures A4 */}

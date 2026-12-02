@@ -11,7 +11,7 @@ import { QuoteList } from './components/QuoteList';
 import { ArtisanSettings } from './components/ArtisanSettings';
 import { SignaturePad } from './components/SignaturePad';
 import { QuotePDFModal } from './components/QuotePDFModal';
-import { PaymentModal } from './components/PaymentModal';
+import { PaymentModal, type DepositPaymentDetails } from './components/PaymentModal';
 import { OnboardingModal } from './components/OnboardingModal';
 import { AuthModal, type AuthModalMode } from './components/AuthModal';
 import { SubscriptionModal } from './components/SubscriptionModal';
@@ -151,7 +151,7 @@ export function App() {
       try { return JSON.parse(saved); } catch (e) { }
     }
 
-    // Exemple initial
+    // Exemple initial (100% cohérent Plombier Chauffagiste)
     const initialItems: QuoteItem[] = [
       {
         id: 'item-1',
@@ -179,6 +179,18 @@ export function App() {
       },
       {
         id: 'item-3',
+        designation: 'Débouchage mécanique haute pression canalisation évier',
+        category: 'main_d_oeuvre',
+        room: 'Cuisine',
+        quantity: 1,
+        unit: 'forfait',
+        unitPriceHT: 165,
+        costPriceHT: 25,
+        vatRate: 10,
+        totalHT: 165,
+      },
+      {
+        id: 'item-4',
         designation: 'Forfait déplacement et évacuation des gravats / ferraille',
         category: 'deplacement',
         quantity: 1,
@@ -258,7 +270,7 @@ export function App() {
   };
 
   // Détection URL signature client à distance (?sign=... ou ?quote=...)
-  const [clientSignQuoteId, setClientSignQuoteId] = useState<string | null>(() => {
+  const [clientSignQuoteId] = useState<string | null>(() => {
     if (typeof window !== 'undefined') {
       const params = new URLSearchParams(window.location.search);
       return params.get('sign') || params.get('quote') || null;
@@ -386,32 +398,41 @@ export function App() {
       navigator.vibrate([100, 50, 100]);
     }
 
-    // Notification SMS & Email automatique lors de la signature client
-    if (artisan.sendSmsOnSign || artisan.sendEmailOnSign) {
-      const recipient = artisan.notificationPhone || artisan.phone || '06 ** ** ** **';
-      setActiveAlert({
-        type: 'sms',
-        title: '🔔 Signature Client Reçue & Validée !',
-        message: `Alerte SMS transmise au ${recipient} : Devis ${currentQuote.number} signé par ${currentQuote.client.name || 'le client'} (${currentQuote.totalTTC.toFixed(2)} € TTC).`,
-      });
+    // Notification locale de confirmation
+    setActiveAlert({
+      type: 'info',
+      title: '✅ Signature Client Enregistrée !',
+      message: `Le devis ${currentQuote.number} a été signé par ${currentQuote.client.name || 'le client'} (${currentQuote.totalTTC.toFixed(2)} € TTC) et horodaté.`,
+    });
 
-      // Simulation webhook externe (Zapier / Make / API SMS)
-      if (artisan.webhookUrl) {
-        console.log(`[DevisMinute] Webhook transmis vers ${artisan.webhookUrl} pour le devis ${currentQuote.number}`);
-      }
-
-      setTimeout(() => {
-        setActiveAlert(null);
-      }, 7000);
-    }
+    setTimeout(() => {
+      setActiveAlert(null);
+    }, 6000);
   };
 
-  const handlePaymentSuccess = (quoteId: string) => {
+  const handlePaymentSuccess = (quoteId: string, details: DepositPaymentDetails) => {
     setQuotes((prev) =>
-      prev.map((q) => (q.id === quoteId ? { ...q, status: 'acompte_paye' } : q))
+      prev.map((q) => {
+        if (q.id !== quoteId) return q;
+        const updated: Quote = {
+          ...q,
+          status: 'acompte_paye',
+          depositPaidMethod: details.method,
+          depositPaidAt: details.paidAt,
+        };
+        if (userId) {
+          syncQuoteToCloud(updated, userId);
+        }
+        return updated;
+      })
     );
     if (currentQuote.id === quoteId) {
-      setCurrentQuote((prev) => ({ ...prev, status: 'acompte_paye' }));
+      setCurrentQuote((prev) => ({
+        ...prev,
+        status: 'acompte_paye',
+        depositPaidMethod: details.method,
+        depositPaidAt: details.paidAt,
+      }));
     }
   };
 
@@ -443,29 +464,29 @@ export function App() {
   if (clientSignQuoteId || isClientSignTesting) {
     const signQuote =
       quotes.find((q) => q.id === (clientSignQuoteId || currentQuote.id)) || currentQuote;
+    const isRealClientMode = Boolean(clientSignQuoteId);
 
     return (
       <ClientSignView
         quote={signQuote}
         artisan={artisan}
+        isClientMode={isRealClientMode}
         onSignComplete={(signedQuote) => {
           handleUpdateCurrentQuote(signedQuote);
-          if (artisan.sendSmsOnSign || artisan.sendEmailOnSign) {
-            const recipient = artisan.notificationPhone || artisan.phone || '06 ** ** ** **';
-            setActiveAlert({
-              type: 'sms',
-              title: '🔔 Devis Signé en Ligne par le Client !',
-              message: `Alerte SMS transmise au ${recipient} : Devis ${signedQuote.number} validé et signé par ${signedQuote.client.name || 'le client'} (${signedQuote.totalTTC.toFixed(2)} € TTC).`,
-            });
-          }
+          setActiveAlert({
+            type: 'info',
+            title: '✅ Devis Signé en Ligne !',
+            message: `Devis ${signedQuote.number} validé et signé par ${signedQuote.client.name || 'le client'} (${signedQuote.totalTTC.toFixed(2)} € TTC).`,
+          });
+          setTimeout(() => setActiveAlert(null), 6000);
         }}
-        onBackToApp={() => {
-          setClientSignQuoteId(null);
-          setIsClientSignTesting(false);
-          if (typeof window !== 'undefined' && window.history) {
-            window.history.replaceState({}, '', window.location.pathname);
-          }
-        }}
+        onBackToApp={
+          isRealClientMode
+            ? undefined
+            : () => {
+                setIsClientSignTesting(false);
+              }
+        }
       />
     );
   }
@@ -882,6 +903,10 @@ export function App() {
           artisan={artisan}
           onPaymentSuccess={handlePaymentSuccess}
           onClose={() => setIsPaymentOpen(false)}
+          onOpenSettings={() => {
+            setIsPaymentOpen(false);
+            setActiveView('settings');
+          }}
         />
       )}
 

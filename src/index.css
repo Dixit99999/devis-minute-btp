@@ -75,9 +75,27 @@
   button.bg-slate-950 *,
   button.from-blue-600 *,
   .badge-primary *,
-  .fixed.bottom-4.right-4 *
+  .fixed.bottom-4.right-4 *,
+  .modal-dark-header,
+  .modal-dark-header *
 ).text-white {
   color: #0f172a !important;
+}
+
+/* Préservation explicite des en-têtes bleu nuit (texte blanc toujours lisible) */
+.theme-light .modal-dark-header {
+  background-color: #0f172a !important;
+  color: #ffffff !important;
+}
+.theme-light .modal-dark-header h1,
+.theme-light .modal-dark-header h2,
+.theme-light .modal-dark-header h3,
+.theme-light .modal-dark-header .text-white {
+  color: #ffffff !important;
+}
+.theme-light .modal-dark-header .text-slate-300,
+.theme-light .modal-dark-header .text-slate-400 {
+  color: #cbd5e1 !important;
 }
 
 .theme-light *:not(button *).text-slate-100,

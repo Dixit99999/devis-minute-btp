@@ -115,16 +115,20 @@ export const SubscriptionModal: React.FC<SubscriptionModalProps> = ({
 
             <div className="pt-1 border-t border-slate-800">
               {billingCycle === 'monthly' ? (
-                <div className="flex items-baseline gap-1.5">
-                  <span className="text-3xl font-mono font-black text-amber-400">59 €</span>
-                  <span className="text-xs text-slate-400 font-medium">HT / mois (sans engagement)</span>
+                <div className="space-y-0.5">
+                  <div className="flex items-baseline gap-1.5">
+                    <span className="text-3xl font-mono font-black text-amber-400">59 €</span>
+                    <span className="text-xs text-slate-400 font-medium">/ mois (sans engagement)</span>
+                  </div>
+                  <p className="text-[10px] text-slate-400">TVA non applicable, art. 293 B du CGI</p>
                 </div>
               ) : (
                 <div className="space-y-0.5">
                   <div className="flex items-baseline gap-1.5">
                     <span className="text-3xl font-mono font-black text-amber-400">564 €</span>
-                    <span className="text-xs text-slate-400 font-medium">HT / an</span>
+                    <span className="text-xs text-slate-400 font-medium">/ an</span>
                   </div>
+                  <p className="text-[10px] text-slate-400">TVA non applicable, art. 293 B du CGI</p>
                   <p className="text-[11px] text-emerald-400 font-bold">
                     Soit 47 € / mois • 2 mois offerts (144 € d'économie)
                   </p>
@@ -147,7 +151,7 @@ export const SubscriptionModal: React.FC<SubscriptionModalProps> = ({
               </li>
               <li className="flex items-center gap-2 font-medium">
                 <Check className="w-4 h-4 text-emerald-400 shrink-0" />
-                <span><strong>Encaissement d'acompte CB</strong> & QR Code Stripe immédiat</span>
+                <span><strong>Suivi d'acompte</strong> (Virement RIB, Lien externe & QR Code)</span>
               </li>
               <li className="flex items-center gap-2 font-medium">
                 <Check className="w-4 h-4 text-emerald-400 shrink-0" />
@@ -155,7 +159,7 @@ export const SubscriptionModal: React.FC<SubscriptionModalProps> = ({
               </li>
               <li className="flex items-center gap-2 font-medium">
                 <Check className="w-4 h-4 text-emerald-400 shrink-0" />
-                <span><strong>Export Comptable & FEC</strong> conforme DGFIP</span>
+                <span><strong>Export PDF A4 conforme</strong> (Décennale, AGEC, Signature eIDAS)</span>
               </li>
             </ul>
           </div>

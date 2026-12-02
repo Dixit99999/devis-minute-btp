@@ -96,12 +96,12 @@ export const PhotoUploadSection: React.FC<PhotoUploadSectionProps> = ({
     <div className="glass-card p-4 rounded-2xl space-y-3 border-amber-500/20">
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-2">
-          <Camera className="w-4 h-4 text-amber-400" />
-          <h4 className="text-xs font-bold text-white uppercase tracking-wider">
+          <Camera className="w-4 h-4 text-amber-600 dark:text-amber-400" />
+          <h4 className="text-xs font-bold text-slate-900 dark:text-white uppercase tracking-wider">
             Photos de Chantier & Constats ({photos.length})
           </h4>
         </div>
-        <span className="text-[10px] text-amber-400/80 font-medium hidden sm:inline">
+        <span className="text-[10px] text-amber-700 dark:text-amber-400/80 font-medium hidden sm:inline">
           Recommandé : rassure le client & accélère la signature
         </span>
       </div>
@@ -118,24 +118,26 @@ export const PhotoUploadSection: React.FC<PhotoUploadSectionProps> = ({
 
       {/* Grille des photos */}
       <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2.5">
-        {/* Bouton d'ajout */}
+        {/* Bouton d'ajout (haute lisibilité mode clair & sombre) */}
         <button
           type="button"
           onClick={() => fileInputRef.current?.click()}
           disabled={isProcessing}
-          className="h-32 rounded-xl border-2 border-dashed border-amber-500/40 hover:border-amber-400 bg-amber-500/5 hover:bg-amber-500/10 transition flex flex-col items-center justify-center gap-1.5 text-amber-400 group cursor-pointer"
+          className="h-32 rounded-xl border-2 border-dashed border-amber-500/60 hover:border-amber-600 dark:border-amber-500/40 dark:hover:border-amber-400 bg-amber-50 hover:bg-amber-100/80 dark:bg-amber-500/5 dark:hover:bg-amber-500/10 transition flex flex-col items-center justify-center gap-1.5 group cursor-pointer"
         >
           {isProcessing ? (
-            <div className="w-6 h-6 border-2 border-amber-400 border-t-transparent rounded-full animate-spin" />
+            <div className="w-6 h-6 border-2 border-amber-600 dark:border-amber-400 border-t-transparent rounded-full animate-spin" />
           ) : (
             <>
-              <div className="w-8 h-8 rounded-xl bg-amber-500/20 group-hover:scale-110 transition flex items-center justify-center text-amber-300">
-                <Plus className="w-4 h-4" />
+              <div className="w-9 h-9 rounded-xl bg-amber-500 text-slate-950 shadow-sm group-hover:scale-110 transition flex items-center justify-center">
+                <Plus className="w-5 h-5 stroke-[2.5]" />
               </div>
-              <span className="text-xs font-bold text-slate-200 group-hover:text-amber-300">
+              <span className="text-xs font-extrabold text-slate-900 dark:text-slate-100 group-hover:text-amber-800 dark:group-hover:text-amber-300">
                 Prendre photo
               </span>
-              <span className="text-[9px] text-slate-500">ou importer</span>
+              <span className="text-[10px] font-medium text-slate-600 dark:text-slate-400">
+                ou importer
+              </span>
             </>
           )}
         </button>

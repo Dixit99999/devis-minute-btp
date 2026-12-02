@@ -40,6 +40,8 @@ export interface ArtisanProfile {
   companyName: string;
   artisanName: string;
   trade: string;
+  legalFormAndCapital?: string; // Ex: SARL au capital de 5 000 € ou Entrepreneur Individuel (EI)
+  isAutoEntrepreneur?: boolean; // Franchise en base de TVA (art. 293 B du CGI)
   siret: string;
   rcsOrRma: string;
   tvaIntra: string;
@@ -49,10 +51,14 @@ export interface ArtisanProfile {
   phone: string;
   email: string;
   decennaleCompany: string;
+  decennaleAddress?: string;
   decennalePoliceNumber: string;
   decennaleCoverageArea: string;
+  consumerMediator?: string; // Médiateur de la consommation (clients particuliers)
+  wasteManagementNote?: string; // Mention gestion des déchets (Loi AGEC)
   ribIban: string;
   ribBic: string;
+  externalPaymentLink?: string; // Lien externe SumUp / Stripe / Paylib de l'artisan
   defaultHourlyRate: number; // Taux horaire par défaut
   defaultTravelFee?: number; // Forfait déplacement par défaut
   isOnboarded?: boolean;
@@ -98,6 +104,8 @@ export interface Quote {
   signatureDataUrl?: string;
   signedAt?: string;
   paymentLink?: string;
+  depositPaidMethod?: 'virement' | 'cheque' | 'especes' | 'cb_tpe';
+  depositPaidAt?: string;
   notes?: string;
   // Totaux calculés
   totalBrutHT: number;
