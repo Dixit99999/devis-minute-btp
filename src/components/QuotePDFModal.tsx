@@ -1,6 +1,7 @@
 import React, { useRef, useState } from 'react';
-import type { Quote, ArtisanProfile } from '../types';
+import type { Quote, ArtisanProfile, Invoice, InvoiceType } from '../types';
 import { formatEuro, groupItemsByRoom, hasAnyRoomAssigned } from '../utils/calculator';
+import { getQuoteInvoicingOptions } from '../utils/invoiceManager';
 import {
   X,
   Download,
@@ -24,9 +25,12 @@ import { ShareModal } from './ShareModal';
 interface QuotePDFModalProps {
   quote: Quote;
   artisan: ArtisanProfile;
+  invoices?: Invoice[];
   onClose: () => void;
   onOpenPayment?: () => void;
   onOpenClientSign?: () => void;
+  onCreateInvoice?: (quote: Quote, type: InvoiceType) => void;
+  onOpenInvoice?: (invoice: Invoice) => void;
   onConvertToInvoice?: (type: 'acompte' | 'solde') => void;
   onCreateCreditNote?: (quote: Quote, reason: string) => void;
 }
@@ -34,17 +38,27 @@ interface QuotePDFModalProps {
 export const QuotePDFModal: React.FC<QuotePDFModalProps> = ({
   quote,
   artisan,
+  invoices = [],
   onClose,
   onOpenPayment,
   onOpenClientSign,
-  onConvertToInvoice,
+  onCreateInvoice,
+  onOpenInvoice,
   onCreateCreditNote,
 }) => {
   const printRef = useRef<HTMLDivElement | null>(null);
   const [isGenerating, setIsGenerating] = useState(false);
   const [isShareOpen, setIsShareOpen] = useState(false);
+  const [showInvoiceMenu, setShowInvoiceMenu] = useState(false);
   const [showCreditModal, setShowCreditModal] = useState(false);
   const [creditReason, setCreditReason] = useState('Annulation / Rectification de facture suite à accord commercial');
+
+  const invoicingOptions = getQuoteInvoicingOptions(quote, invoices);
+  const isQuoteSignedOrPaid =
+    quote.status === 'signe' ||
+    quote.status === 'acompte_paye' ||
+    quote.status === 'facture_acompte' ||
+    quote.status === 'facture_solde';
 
   const docTitle =
     quote.docType === 'avoir'
@@ -186,24 +200,55 @@ export const QuotePDFModal: React.FC<QuotePDFModalProps> = ({
               </button>
             )}
 
-            {onConvertToInvoice && quote.status === 'signe' && (
-              <button
-                onClick={() => onConvertToInvoice('acompte')}
-                className="py-2 px-3 bg-indigo-500/20 hover:bg-indigo-500/30 text-indigo-300 border border-indigo-500/30 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition"
-              >
-                <Receipt className="w-3.5 h-3.5 text-indigo-400" />
-                Facture Acompte
-              </button>
-            )}
-
-            {onConvertToInvoice && (quote.status === 'acompte_paye' || quote.status === 'facture_acompte') && (
-              <button
-                onClick={() => onConvertToInvoice('solde')}
-                className="py-2 px-3 bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 border border-emerald-500/30 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition"
-              >
-                <Receipt className="w-3.5 h-3.5 text-emerald-400" />
-                Facture Solde
-              </button>
+            {/* Bouton Facturer 1-Clic (selon état du devis : Acompte / 100% / Solde / Déjà facturé) */}
+            {onCreateInvoice && isDevis && (
+              <>
+                {invoicingOptions.isFullyInvoiced && invoicingOptions.finalOrBalanceInvoice && onOpenInvoice ? (
+                  <button
+                    type="button"
+                    onClick={() => onOpenInvoice(invoicingOptions.finalOrBalanceInvoice!)}
+                    className="py-2 px-3 bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 border border-emerald-500/40 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition"
+                  >
+                    <Receipt className="w-3.5 h-3.5 text-emerald-400" />
+                    Voir {invoicingOptions.finalOrBalanceInvoice.invoiceNumber}
+                  </button>
+                ) : invoicingOptions.canCreateBalance ? (
+                  <button
+                    type="button"
+                    onClick={() => onCreateInvoice(quote, 'balance')}
+                    className="py-2 px-3 bg-gradient-to-r from-emerald-500 to-emerald-600 hover:from-emerald-400 hover:to-emerald-500 text-slate-950 rounded-xl text-xs font-black flex items-center justify-center gap-1.5 transition shadow"
+                  >
+                    <Receipt className="w-3.5 h-3.5" />
+                    Créer facture de solde
+                  </button>
+                ) : invoicingOptions.canCreateDeposit ? (
+                  <button
+                    type="button"
+                    onClick={() => setShowInvoiceMenu((v) => !v)}
+                    className={`py-2 px-3 rounded-xl text-xs flex items-center justify-center gap-1.5 transition ${
+                      isQuoteSignedOrPaid
+                        ? 'bg-gradient-to-r from-emerald-500 to-emerald-600 hover:from-emerald-400 hover:to-emerald-500 text-slate-950 font-black shadow'
+                        : 'bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 border border-emerald-500/40 font-bold'
+                    }`}
+                  >
+                    <Receipt className="w-3.5 h-3.5" />
+                    Facturer
+                  </button>
+                ) : invoicingOptions.canCreateFinal ? (
+                  <button
+                    type="button"
+                    onClick={() => onCreateInvoice(quote, 'final')}
+                    className={`py-2 px-3 rounded-xl text-xs flex items-center justify-center gap-1.5 transition ${
+                      isQuoteSignedOrPaid
+                        ? 'bg-gradient-to-r from-emerald-500 to-emerald-600 hover:from-emerald-400 hover:to-emerald-500 text-slate-950 font-black shadow'
+                        : 'bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 border border-emerald-500/40 font-bold'
+                    }`}
+                  >
+                    <Receipt className="w-3.5 h-3.5" />
+                    Facturer (100%)
+                  </button>
+                ) : null}
+              </>
             )}
 
             {onCreateCreditNote && (quote.status === 'facture_solde' || quote.status === 'facture_acompte') && quote.docType !== 'avoir' && (
@@ -226,6 +271,37 @@ export const QuotePDFModal: React.FC<QuotePDFModalProps> = ({
               {isGenerating ? 'Export...' : 'PDF'}
             </button>
           </div>
+
+          {/* Choix Facture d'acompte vs Facture totale (Cas 1) */}
+          {showInvoiceMenu && onCreateInvoice && invoicingOptions.canCreateDeposit && (
+            <div className="p-2.5 bg-slate-950/90 border border-emerald-500/40 rounded-xl flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2 text-xs">
+              <span className="text-slate-200 font-semibold">
+                Choisissez le type de facture à générer depuis le devis {quote.number} :
+              </span>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowInvoiceMenu(false);
+                    onCreateInvoice(quote, 'deposit');
+                  }}
+                  className="px-3 py-1.5 bg-amber-500 hover:bg-amber-400 text-slate-950 font-black rounded-lg transition"
+                >
+                  Créer facture d'acompte ({quote.depositPercent}%)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowInvoiceMenu(false);
+                    onCreateInvoice(quote, 'final');
+                  }}
+                  className="px-3 py-1.5 bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black rounded-lg transition"
+                >
+                  Facturer la totalité (100%)
+                </button>
+              </div>
+            </div>
+          )}
         </div>
 
         {/* Zone de Contenu Scrollable */}

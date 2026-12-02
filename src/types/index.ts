@@ -126,3 +126,55 @@ export interface PresetCatalogItem {
   defaultVatRate: VatRate;
   costEstimateHT?: number;
 }
+
+export type InvoiceType = 'deposit' | 'balance' | 'final';
+export type InvoiceStatus = 'draft' | 'issued' | 'paid';
+export type InvoicePaymentMethod = 'Virement' | 'Chèque' | 'Espèces' | 'CB';
+export type InvoiceDueTerm = 'receipt' | '15d' | '30d';
+
+export interface InvoiceSequenceState {
+  year: number;
+  lastNumber: number;
+}
+
+export interface Invoice {
+  id: string;
+  invoiceNumber: string; // Ex: FAC-2026-001 (chronologique strict)
+  quoteId: string;
+  quoteNumber: string;
+  type: InvoiceType; // 'deposit' | 'balance' | 'final'
+  status: InvoiceStatus; // 'draft' | 'issued' | 'paid'
+  // Dates (YYYY-MM-DD pour issueDate/serviceDate/paidAt ; 'À réception' ou YYYY-MM-DD pour dueDate)
+  issueDate: string;
+  serviceDate: string;
+  dueTerm: InvoiceDueTerm;
+  dueDate: string;
+  // Paiement
+  paidAt?: string;
+  paymentMethod?: InvoicePaymentMethod;
+  // Données client & lignes figées depuis le devis
+  client: ClientInfo;
+  items: QuoteItem[];
+  // Remise commerciale héritée du devis
+  discountType: 'percent' | 'fixed';
+  discountValue: number;
+  discountAmountHT: number;
+  // Régime de franchise en base de TVA au moment de l'émission
+  isAutoEntrepreneur: boolean;
+  // Spécifique facture d'acompte
+  depositPercent?: number;
+  // Spécifique facture de solde (déduction acompte facturé)
+  deductedDepositInvoiceId?: string;
+  deductedDepositInvoiceNumber?: string;
+  deductedDepositInvoiceDate?: string;
+  deductedDepositTTC?: number;
+  // Totaux exacts arrondis au centime
+  totalBrutHT: number;
+  totalHT: number;
+  totalTVA: number;
+  totalTTC: number; // Montant TTC de la facture (ou Total TTC du devis pour 'balance')
+  netToPayTTC: number; // Net à payer TTC (= totalTTC - deductedDepositTTC pour 'balance', sinon totalTTC)
+  vatBreakdown: { [key in VatRate]?: { baseHT: number; vatAmount: number } };
+  notes?: string;
+  issuedAt?: string;
+}

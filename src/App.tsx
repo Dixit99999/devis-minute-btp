@@ -3,14 +3,26 @@ import type {
   Quote,
   ArtisanProfile,
   QuoteItem,
+  Invoice,
+  InvoiceType,
+  InvoiceDueTerm,
+  InvoicePaymentMethod,
+  InvoiceSequenceState,
 } from './types';
 import { INITIAL_ARTISAN_PROFILE } from './data/presets';
-import { calculateTotals, generateQuoteNumber, generateInvoiceNumber, generateCreditNoteNumber } from './utils/calculator';
+import { calculateTotals, generateQuoteNumber, generateCreditNoteNumber } from './utils/calculator';
+import {
+  createInvoiceFromQuote,
+  issueInvoice,
+  markInvoiceAsPaid,
+  updateDraftInvoice,
+} from './utils/invoiceManager';
 import { QuickQuoteEditor } from './components/QuickQuoteEditor';
 import { QuoteList } from './components/QuoteList';
 import { ArtisanSettings } from './components/ArtisanSettings';
 import { SignaturePad } from './components/SignaturePad';
 import { QuotePDFModal } from './components/QuotePDFModal';
+import { InvoicePDFModal } from './components/InvoicePDFModal';
 import { PaymentModal, type DepositPaymentDetails } from './components/PaymentModal';
 import { OnboardingModal } from './components/OnboardingModal';
 import { AuthModal, type AuthModalMode } from './components/AuthModal';
@@ -42,6 +54,8 @@ import confetti from 'canvas-confetti';
 
 const STORAGE_KEY_ARTISAN = 'devis_minute_artisan_profile';
 const STORAGE_KEY_QUOTES = 'devis_minute_quotes_list';
+const STORAGE_KEY_INVOICES = 'devis_minute_invoices_list';
+const STORAGE_KEY_INVOICE_COUNTER = 'devis_minute_invoice_counter';
 const STORAGE_KEY_USER_EMAIL = 'devis_minute_user_email';
 const STORAGE_KEY_TRIAL_START = 'devis_minute_trial_start_date';
 const STORAGE_KEY_THEME = 'devis_minute_theme';
@@ -232,6 +246,29 @@ export function App() {
   // Devis actif en cours d'édition
   const [currentQuote, setCurrentQuote] = useState<Quote>(() => quotes[0]);
 
+  // Liste persistante des Factures (FAC-AAAA-NNN) + Compteur chronologique strict
+  const [invoices, setInvoices] = useState<Invoice[]>(() => {
+    const saved = localStorage.getItem(STORAGE_KEY_INVOICES);
+    if (saved) {
+      try {
+        return JSON.parse(saved);
+      } catch (e) { }
+    }
+    return [];
+  });
+
+  const [invoiceCounter, setInvoiceCounter] = useState<InvoiceSequenceState>(() => {
+    const saved = localStorage.getItem(STORAGE_KEY_INVOICE_COUNTER);
+    if (saved) {
+      try {
+        return JSON.parse(saved);
+      } catch (e) { }
+    }
+    return { year: new Date().getFullYear(), lastNumber: 0 };
+  });
+
+  const [activeInvoiceId, setActiveInvoiceId] = useState<string | null>(null);
+
   // Onglet courant : 'landing' par défaut pour les visiteurs, 'editor' pour les connectés
   const [activeView, setActiveView] = useState<'landing' | 'editor' | 'list' | 'settings'>(() =>
     userEmail ? 'editor' : 'landing'
@@ -312,6 +349,14 @@ export function App() {
   useEffect(() => {
     localStorage.setItem(STORAGE_KEY_QUOTES, JSON.stringify(quotes));
   }, [quotes]);
+
+  useEffect(() => {
+    localStorage.setItem(STORAGE_KEY_INVOICES, JSON.stringify(invoices));
+  }, [invoices]);
+
+  useEffect(() => {
+    localStorage.setItem(STORAGE_KEY_INVOICE_COUNTER, JSON.stringify(invoiceCounter));
+  }, [invoiceCounter]);
 
   useEffect(() => {
     if (userEmail) {
@@ -436,23 +481,118 @@ export function App() {
     }
   };
 
+  const handleCreateInvoiceFromQuote = (quoteToInvoice: Quote, type: InvoiceType) => {
+    try {
+      const { invoice, nextCounter } = createInvoiceFromQuote({
+        quote: quoteToInvoice,
+        type,
+        artisan,
+        existingInvoices: invoices,
+        counterState: invoiceCounter,
+      });
+
+      setInvoices((prev) => [invoice, ...prev]);
+      setInvoiceCounter(nextCounter);
+
+      // Met à jour le statut d'avancement du devis tout en le gardant en tant que devis
+      const nextQuoteStatus =
+        type === 'deposit' ? 'facture_acompte' : 'facture_solde';
+      const updatedQuote: Quote = {
+        ...quoteToInvoice,
+        docType: 'devis',
+        status: nextQuoteStatus,
+        invoiceNumber: invoice.invoiceNumber,
+      };
+      setQuotes((prev) => prev.map((q) => (q.id === updatedQuote.id ? updatedQuote : q)));
+      if (currentQuote.id === updatedQuote.id) {
+        setCurrentQuote(updatedQuote);
+      }
+      if (userId) {
+        syncQuoteToCloud(updatedQuote, userId);
+      }
+
+      setIsPDFOpen(false);
+      setActiveInvoiceId(invoice.id);
+
+      confetti({
+        particleCount: 70,
+        spread: 60,
+        origin: { y: 0.6 },
+      });
+
+      setActiveAlert({
+        type: 'info',
+        title: `🧾 Facture ${invoice.invoiceNumber} créée (Brouillon)`,
+        message: `Vérifiez les dates puis cliquez sur "Valider et émettre la facture" pour la verrouiller.`,
+      });
+      setTimeout(() => setActiveAlert(null), 5000);
+    } catch (err) {
+      setActiveAlert({
+        type: 'info',
+        title: 'Facturation impossible',
+        message: err instanceof Error ? err.message : 'Erreur lors de la création de la facture.',
+      });
+      setTimeout(() => setActiveAlert(null), 5000);
+    }
+  };
+
+  const handleUpdateDraftInvoice = (
+    invoiceId: string,
+    patch: {
+      issueDate?: string;
+      serviceDate?: string;
+      dueTerm?: InvoiceDueTerm;
+      notes?: string;
+      itemDesignations?: Record<string, string>;
+    }
+  ) => {
+    setInvoices((prev) =>
+      prev.map((inv) => (inv.id === invoiceId ? updateDraftInvoice(inv, patch) : inv))
+    );
+  };
+
+  const handleIssueInvoice = (invoiceId: string) => {
+    setInvoices((prev) =>
+      prev.map((inv) => (inv.id === invoiceId ? issueInvoice(inv) : inv))
+    );
+    const target = invoices.find((i) => i.id === invoiceId);
+    setActiveAlert({
+      type: 'info',
+      title: `🔒 Facture ${target?.invoiceNumber || ''} émise et verrouillée`,
+      message: 'La facture est désormais définitive et prête à être transmise au client.',
+    });
+    setTimeout(() => setActiveAlert(null), 5000);
+  };
+
+  const handleMarkInvoicePaid = (
+    invoiceId: string,
+    paymentMethod: InvoicePaymentMethod,
+    paidAt: string
+  ) => {
+    setInvoices((prev) =>
+      prev.map((inv) =>
+        inv.id === invoiceId ? markInvoiceAsPaid(inv, paymentMethod, paidAt) : inv
+      )
+    );
+    const target = invoices.find((i) => i.id === invoiceId);
+    if (target) {
+      setActiveAlert({
+        type: 'info',
+        title: `✅ Facture ${target.invoiceNumber} acquittée`,
+        message: `Règlement enregistré (${paymentMethod}) — tampon "FACTURE ACQUITTÉE" ajouté au PDF.`,
+      });
+      setTimeout(() => setActiveAlert(null), 5000);
+    }
+  };
+
   const handleConvertToInvoice = (type: 'acompte' | 'solde', targetQuote?: Quote) => {
     const quoteToConvert = targetQuote || currentQuote;
-    const invoiceNum = generateInvoiceNumber(quotes.length, type);
-    const updated: Quote = {
-      ...quoteToConvert,
-      docType: type === 'acompte' ? 'facture_acompte' : 'facture_solde',
-      invoiceNumber: invoiceNum,
-      status: type === 'acompte' ? 'facture_acompte' : 'facture_solde',
-    };
-
-    confetti({
-      particleCount: 80,
-      spread: 60,
-      origin: { y: 0.6 },
-    });
-
-    handleUpdateCurrentQuote(updated);
+    const hasDepositInvoice = invoices.some(
+      (inv) => inv.quoteId === quoteToConvert.id && inv.type === 'deposit'
+    );
+    const mappedType: InvoiceType =
+      type === 'acompte' ? 'deposit' : hasDepositInvoice ? 'balance' : 'final';
+    handleCreateInvoiceFromQuote(quoteToConvert, mappedType);
   };
 
   const handleOnboardingComplete = (completedProfile: ArtisanProfile) => {
@@ -741,6 +881,7 @@ export function App() {
             {activeView === 'list' && (
               <QuoteList
                 quotes={quotes}
+                invoices={invoices}
                 artisan={artisan}
                 onSelectQuote={(q) => {
                   setCurrentQuote(q);
@@ -756,7 +897,9 @@ export function App() {
                   setCurrentQuote(q);
                   setIsPaymentOpen(true);
                 }}
-                onConvertToInvoice={(q, type) => handleConvertToInvoice(type, q)}
+                onCreateInvoice={handleCreateInvoiceFromQuote}
+                onOpenInvoice={(inv) => setActiveInvoiceId(inv.id)}
+                onMarkInvoicePaid={handleMarkInvoicePaid}
               />
             )}
 
@@ -882,6 +1025,7 @@ export function App() {
         <QuotePDFModal
           quote={currentQuote}
           artisan={artisan}
+          invoices={invoices}
           onClose={() => setIsPDFOpen(false)}
           onOpenPayment={() => {
             setIsPDFOpen(false);
@@ -891,10 +1035,31 @@ export function App() {
             setIsPDFOpen(false);
             setIsClientSignTesting(true);
           }}
+          onCreateInvoice={handleCreateInvoiceFromQuote}
+          onOpenInvoice={(inv) => {
+            setIsPDFOpen(false);
+            setActiveInvoiceId(inv.id);
+          }}
           onConvertToInvoice={handleConvertToInvoice}
           onCreateCreditNote={handleCreateCreditNote}
         />
       )}
+
+      {/* Modale Facture A4 (Brouillon / Émise / Acquittée) */}
+      {activeInvoiceId && (() => {
+        const activeInv = invoices.find((i) => i.id === activeInvoiceId);
+        if (!activeInv) return null;
+        return (
+          <InvoicePDFModal
+            invoice={activeInv}
+            artisan={artisan}
+            onClose={() => setActiveInvoiceId(null)}
+            onUpdateDraft={handleUpdateDraftInvoice}
+            onIssueInvoice={handleIssueInvoice}
+            onMarkPaid={handleMarkInvoicePaid}
+          />
+        );
+      })()}
 
       {/* Modale Encaissement Acompte */}
       {isPaymentOpen && (
