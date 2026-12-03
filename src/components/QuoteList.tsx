@@ -175,9 +175,12 @@ export const QuoteList: React.FC<QuoteListProps> = ({
     return Math.floor(diffTime / (1000 * 60 * 60 * 24));
   };
 
+  const getQuoteSignUrl = (quote: Quote) =>
+    `${window.location.origin}/?sign=${encodeURIComponent(quote.signToken || quote.id)}`;
+
   const handleSendReminderSMS = (quote: Quote, e: React.MouseEvent) => {
     e.stopPropagation();
-    const signUrl = `${window.location.origin}/?sign=${quote.id}`;
+    const signUrl = getQuoteSignUrl(quote);
     const isSigned = quote.status === 'signe';
     const text = isSigned
       ? encodeURIComponent(
@@ -196,7 +199,7 @@ export const QuoteList: React.FC<QuoteListProps> = ({
 
   const handleSendReminderWhatsApp = (quote: Quote, e: React.MouseEvent) => {
     e.stopPropagation();
-    const signUrl = `${window.location.origin}/?sign=${quote.id}`;
+    const signUrl = getQuoteSignUrl(quote);
     const isSigned = quote.status === 'signe';
     const text = isSigned
       ? encodeURIComponent(
@@ -218,7 +221,7 @@ export const QuoteList: React.FC<QuoteListProps> = ({
   const handleSendReminderEmail = (quote: Quote, e: React.MouseEvent) => {
     e.stopPropagation();
     if (!quote.client.email) return;
-    const signUrl = `${window.location.origin}/?sign=${quote.id}`;
+    const signUrl = getQuoteSignUrl(quote);
     const subject = encodeURIComponent(
       `Relance : Devis n°${quote.number} - ${artisan.companyName}`
     );

@@ -52,9 +52,10 @@ export const ShareModal: React.FC<ShareModalProps> = ({
   const docNumber = quote.invoiceNumber || quote.creditNoteNumber || quote.number;
   const clientName = quote.client.name ? quote.client.name.trim() : 'Madame, Monsieur';
 
+  const signIdentifier = quote.signToken || quote.id;
   const liveSignUrl = typeof window !== 'undefined'
-    ? `${window.location.origin}/?sign=${quote.id}`
-    : `https://devis.graffias.fr/?sign=${quote.id}`;
+    ? `${window.location.origin}/?sign=${encodeURIComponent(signIdentifier)}`
+    : `https://devis.graffias.fr/?sign=${encodeURIComponent(signIdentifier)}`;
 
   // 1. GÉNÉRATION DU DEVIS COMPLET INTÉGRAL (Ligne par ligne)
   const generateDetailedText = () => {

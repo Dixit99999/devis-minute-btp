@@ -1,4 +1,4 @@
-const CACHE_NAME = 'devis-minute-v15';
+const CACHE_NAME = 'devis-minute-v16';
 const STATIC_ASSETS = [
   '/',
   '/index.html',

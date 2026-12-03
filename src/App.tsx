@@ -3,13 +3,14 @@ import type {
   Quote,
   ArtisanProfile,
   QuoteItem,
+  PresetCatalogItem,
   Invoice,
   InvoiceType,
   InvoiceDueTerm,
   InvoicePaymentMethod,
   InvoiceSequenceState,
 } from './types';
-import { INITIAL_ARTISAN_PROFILE } from './data/presets';
+import { INITIAL_ARTISAN_PROFILE, PRESET_CATALOG } from './data/presets';
 import { calculateTotals, generateQuoteNumber, generateCreditNoteNumber } from './utils/calculator';
 import {
   createInvoiceFromQuote,
@@ -35,10 +36,15 @@ import { ClientSignView } from './components/ClientSignView';
 import { PwaInstallBanner } from './components/PwaInstallBanner';
 import { supabase, isSupabaseConfigured } from './lib/supabase';
 import {
+  ensureSignToken,
   syncQuoteToCloud,
   fetchQuotesFromCloud,
   syncProfileToCloud,
   fetchProfileFromCloud,
+  syncCustomCatalogToCloud,
+  syncInvoiceToCloud,
+  fetchInvoicesFromCloud,
+  reserveInvoiceNumberFromCloud,
 } from './services/syncService';
 import {
   FileText,
@@ -49,6 +55,8 @@ import {
   Sun,
   Moon,
   BellRing,
+  Loader2,
+  AlertTriangle,
 } from 'lucide-react';
 import confetti from 'canvas-confetti';
 
@@ -56,6 +64,7 @@ const STORAGE_KEY_ARTISAN = 'devis_minute_artisan_profile';
 const STORAGE_KEY_QUOTES = 'devis_minute_quotes_list';
 const STORAGE_KEY_INVOICES = 'devis_minute_invoices_list';
 const STORAGE_KEY_INVOICE_COUNTER = 'devis_minute_invoice_counter';
+const STORAGE_KEY_CATALOG = 'devis_minute_custom_catalog';
 const STORAGE_KEY_USER_EMAIL = 'devis_minute_user_email';
 const STORAGE_KEY_TRIAL_START = 'devis_minute_trial_start_date';
 const STORAGE_KEY_THEME = 'devis_minute_theme';
@@ -108,7 +117,19 @@ export function App() {
 
   const [authModalMode, setAuthModalMode] = useState<AuthModalMode>('signup');
 
-  // Synchronisation avec Supabase Auth & Cloud Database
+  // Catalogue personnalisé (cache local + synchro Supabase)
+  const [customCatalog, setCustomCatalog] = useState<PresetCatalogItem[]>(() => {
+    try {
+      const saved = localStorage.getItem(STORAGE_KEY_CATALOG);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+      }
+    } catch (e) { }
+    return PRESET_CATALOG;
+  });
+
+  // Synchronisation complète avec Supabase Auth & Cloud Database
   useEffect(() => {
     const isRecoveryReturn =
       typeof window !== 'undefined' &&
@@ -120,20 +141,56 @@ export function App() {
       setShowAuthModal(true);
     }
 
+    const hydrateFromCloud = async (uid: string) => {
+      const [profileBundle, cloudQuotes, cloudInvoices] = await Promise.all([
+        fetchProfileFromCloud(uid),
+        fetchQuotesFromCloud(uid),
+        fetchInvoicesFromCloud(uid),
+      ]);
+
+      if (profileBundle) {
+        if (profileBundle.profile) {
+          setArtisan((prev) => ({ ...prev, ...profileBundle.profile }));
+        }
+        if (profileBundle.customCatalog && profileBundle.customCatalog.length > 0) {
+          setCustomCatalog(profileBundle.customCatalog);
+          try {
+            localStorage.setItem(
+              STORAGE_KEY_CATALOG,
+              JSON.stringify(profileBundle.customCatalog)
+            );
+          } catch (e) { }
+        }
+        if (profileBundle.invoiceCounter) {
+          setInvoiceCounter((prev) => {
+            const cloudC = profileBundle.invoiceCounter!;
+            if (prev.year === cloudC.year) {
+              return {
+                year: cloudC.year,
+                lastNumber: Math.max(prev.lastNumber, cloudC.lastNumber),
+              };
+            }
+            return cloudC;
+          });
+        }
+      }
+
+      if (cloudQuotes && cloudQuotes.length > 0) {
+        setQuotes(cloudQuotes);
+        setCurrentQuote(cloudQuotes[0]);
+      }
+
+      if (cloudInvoices) {
+        setInvoices(cloudInvoices);
+      }
+    };
+
     if (isSupabaseConfigured && supabase) {
       supabase.auth.getSession().then(({ data: { session } }) => {
         if (session?.user) {
           setUserId(session.user.id);
           setUserEmail(session.user.email || null);
-          fetchProfileFromCloud(session.user.id).then((cloudProfile) => {
-            if (cloudProfile) setArtisan((prev) => ({ ...prev, ...cloudProfile }));
-          });
-          fetchQuotesFromCloud(session.user.id).then((cloudQuotes) => {
-            if (cloudQuotes && cloudQuotes.length > 0) {
-              setQuotes(cloudQuotes);
-              setCurrentQuote(cloudQuotes[0]);
-            }
-          });
+          void hydrateFromCloud(session.user.id);
         }
       });
 
@@ -145,6 +202,9 @@ export function App() {
         if (session?.user) {
           setUserId(session.user.id);
           setUserEmail(session.user.email || null);
+          if (event === 'SIGNED_IN') {
+            void hydrateFromCloud(session.user.id);
+          }
         } else {
           setUserId(null);
           setUserEmail(null);
@@ -158,11 +218,19 @@ export function App() {
   // Notification Toast Instantanée (Simulation SMS / Email reçu)
   const [activeAlert, setActiveAlert] = useState<{ title: string; message: string; type: 'sms' | 'email' | 'info' } | null>(null);
 
-  // Liste de devis persistante
+  // Liste de devis persistante (garantit un signToken UUID sur chaque devis)
   const [quotes, setQuotes] = useState<Quote[]>(() => {
     const saved = localStorage.getItem(STORAGE_KEY_QUOTES);
     if (saved) {
-      try { return JSON.parse(saved); } catch (e) { }
+      try {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          return parsed.map((q: Quote) => ({
+            ...q,
+            signToken: q.id === 'quote-sample-1' ? q.signToken : ensureSignToken(q.signToken),
+          }));
+        }
+      } catch (e) { }
     }
 
     // Exemple initial (100% cohérent Plombier Chauffagiste)
@@ -306,8 +374,8 @@ export function App() {
     setActiveView('landing');
   };
 
-  // Détection URL signature client à distance (?sign=... ou ?quote=...)
-  const [clientSignQuoteId] = useState<string | null>(() => {
+  // Détection URL signature client à distance (?sign=<TOKEN> ou ?quote=...)
+  const [clientSignToken] = useState<string | null>(() => {
     if (typeof window !== 'undefined') {
       const params = new URLSearchParams(window.location.search);
       return params.get('sign') || params.get('quote') || null;
@@ -315,6 +383,66 @@ export function App() {
     return null;
   });
   const [isClientSignTesting, setIsClientSignTesting] = useState(false);
+  const [remoteSignLoading, setRemoteSignLoading] = useState(false);
+  const [remoteSignError, setRemoteSignError] = useState<string | null>(null);
+  const [remoteSignData, setRemoteSignData] = useState<{
+    quote: Quote;
+    artisan: ArtisanProfile;
+    isExpired: boolean;
+  } | null>(null);
+
+  // Chargement sécurisé du devis public via /api/public-quote (sauf démo quote-sample-1)
+  useEffect(() => {
+    if (!clientSignToken || clientSignToken === 'quote-sample-1') {
+      return;
+    }
+
+    let cancelled = false;
+    setRemoteSignLoading(true);
+    setRemoteSignError(null);
+
+    fetch(`/api/public-quote?token=${encodeURIComponent(clientSignToken)}`, {
+      method: 'GET',
+      headers: { Accept: 'application/json' },
+    })
+      .then(async (resp) => {
+        const payload = await resp.json().catch(() => ({}));
+        if (!resp.ok) {
+          throw new Error(
+            (payload && typeof payload.error === 'string' && payload.error) ||
+              'Lien de devis invalide ou introuvable.'
+          );
+        }
+        return payload;
+      })
+      .then((payload) => {
+        if (!cancelled) {
+          setRemoteSignData({
+            quote: payload.quote as Quote,
+            artisan: payload.artisan as ArtisanProfile,
+            isExpired: Boolean(payload.isExpired),
+          });
+        }
+      })
+      .catch((err) => {
+        if (!cancelled) {
+          setRemoteSignError(
+            err instanceof Error
+              ? err.message
+              : 'Impossible de charger le devis. Vérifiez votre connexion.'
+          );
+        }
+      })
+      .finally(() => {
+        if (!cancelled) {
+          setRemoteSignLoading(false);
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [clientSignToken]);
 
   // Modales
   const [isSignatureOpen, setIsSignatureOpen] = useState(false);
@@ -364,13 +492,27 @@ export function App() {
     }
   }, [userEmail]);
 
+  const handleCatalogChange = (newCatalog: PresetCatalogItem[]) => {
+    setCustomCatalog(newCatalog);
+    try {
+      localStorage.setItem(STORAGE_KEY_CATALOG, JSON.stringify(newCatalog));
+    } catch (e) { }
+    if (userId) {
+      void syncCustomCatalogToCloud(newCatalog, userId);
+    }
+  };
+
   const handleUpdateCurrentQuote = (updatedQuote: Quote) => {
-    setCurrentQuote(updatedQuote);
+    const withToken: Quote =
+      updatedQuote.id === 'quote-sample-1'
+        ? updatedQuote
+        : { ...updatedQuote, signToken: ensureSignToken(updatedQuote.signToken) };
+    setCurrentQuote(withToken);
     setQuotes((prev) =>
-      prev.map((q) => (q.id === updatedQuote.id ? updatedQuote : q))
+      prev.map((q) => (q.id === withToken.id ? withToken : q))
     );
     if (userId) {
-      syncQuoteToCloud(updatedQuote, userId);
+      void syncQuoteToCloud(withToken, userId);
     }
   };
 
@@ -378,6 +520,7 @@ export function App() {
     const newNumber = generateQuoteNumber(quotes.length);
     const newQuote: Quote = {
       id: 'quote-' + Date.now(),
+      signToken: ensureSignToken(),
       number: newNumber,
       docType: 'devis',
       createdAt: new Date().toLocaleDateString('fr-FR'),
@@ -400,6 +543,9 @@ export function App() {
 
     setQuotes((prev) => [newQuote, ...prev]);
     setCurrentQuote(newQuote);
+    if (userId) {
+      void syncQuoteToCloud(newQuote, userId);
+    }
     setActiveView('editor');
   };
 
@@ -481,24 +627,39 @@ export function App() {
     }
   };
 
-  const handleCreateInvoiceFromQuote = (quoteToInvoice: Quote, type: InvoiceType) => {
+  const handleCreateInvoiceFromQuote = async (quoteToInvoice: Quote, type: InvoiceType) => {
     try {
+      // Réservation atomique du numéro FAC-AAAA-NNN côté Supabase si l'utilisateur est connecté
+      let reserved: { invoiceNumber: string; nextCounter: InvoiceSequenceState } | null = null;
+      if (userId && isSupabaseConfigured) {
+        reserved = await reserveInvoiceNumberFromCloud(new Date().getFullYear());
+      }
+
       const { invoice, nextCounter } = createInvoiceFromQuote({
         quote: quoteToInvoice,
         type,
         artisan,
         existingInvoices: invoices,
         counterState: invoiceCounter,
+        reservedInvoiceNumber: reserved?.invoiceNumber,
+        reservedCounterState: reserved?.nextCounter,
       });
 
       setInvoices((prev) => [invoice, ...prev]);
       setInvoiceCounter(nextCounter);
+      if (userId) {
+        void syncInvoiceToCloud(invoice, userId);
+      }
 
       // Met à jour le statut d'avancement du devis tout en le gardant en tant que devis
       const nextQuoteStatus =
         type === 'deposit' ? 'facture_acompte' : 'facture_solde';
       const updatedQuote: Quote = {
         ...quoteToInvoice,
+        signToken:
+          quoteToInvoice.id === 'quote-sample-1'
+            ? quoteToInvoice.signToken
+            : ensureSignToken(quoteToInvoice.signToken),
         docType: 'devis',
         status: nextQuoteStatus,
         invoiceNumber: invoice.invoiceNumber,
@@ -508,7 +669,7 @@ export function App() {
         setCurrentQuote(updatedQuote);
       }
       if (userId) {
-        syncQuoteToCloud(updatedQuote, userId);
+        void syncQuoteToCloud(updatedQuote, userId);
       }
 
       setIsPDFOpen(false);
@@ -547,13 +708,27 @@ export function App() {
     }
   ) => {
     setInvoices((prev) =>
-      prev.map((inv) => (inv.id === invoiceId ? updateDraftInvoice(inv, patch) : inv))
+      prev.map((inv) => {
+        if (inv.id !== invoiceId) return inv;
+        const updated = updateDraftInvoice(inv, patch);
+        if (userId) {
+          void syncInvoiceToCloud(updated, userId);
+        }
+        return updated;
+      })
     );
   };
 
   const handleIssueInvoice = (invoiceId: string) => {
     setInvoices((prev) =>
-      prev.map((inv) => (inv.id === invoiceId ? issueInvoice(inv) : inv))
+      prev.map((inv) => {
+        if (inv.id !== invoiceId) return inv;
+        const issued = issueInvoice(inv);
+        if (userId) {
+          void syncInvoiceToCloud(issued, userId);
+        }
+        return issued;
+      })
     );
     const target = invoices.find((i) => i.id === invoiceId);
     setActiveAlert({
@@ -570,9 +745,14 @@ export function App() {
     paidAt: string
   ) => {
     setInvoices((prev) =>
-      prev.map((inv) =>
-        inv.id === invoiceId ? markInvoiceAsPaid(inv, paymentMethod, paidAt) : inv
-      )
+      prev.map((inv) => {
+        if (inv.id !== invoiceId) return inv;
+        const paid = markInvoiceAsPaid(inv, paymentMethod, paidAt);
+        if (userId) {
+          void syncInvoiceToCloud(paid, userId);
+        }
+        return paid;
+      })
     );
     const target = invoices.find((i) => i.id === invoiceId);
     if (target) {
@@ -600,11 +780,86 @@ export function App() {
     setShowOnboarding(false);
   };
 
-  // VUE AUTONOME CLIENT : Signature électronique à distance (Lien direct SMS / WhatsApp / Email)
-  if (clientSignQuoteId || isClientSignTesting) {
+  // VUE AUTONOME CLIENT : Signature électronique à distance sécurisée (?sign=<TOKEN>)
+  if (clientSignToken || isClientSignTesting) {
+    const isRealClientMode = Boolean(clientSignToken);
+    const isDemoSampleToken = clientSignToken === 'quote-sample-1';
+
+    // Mode client distant réel via /api/public-quote & /api/sign-quote
+    if (isRealClientMode && !isDemoSampleToken) {
+      if (remoteSignLoading) {
+        return (
+          <div className="min-h-screen bg-slate-950 text-slate-100 flex items-center justify-center p-6">
+            <div className="glass-card p-6 rounded-3xl border border-slate-800 max-w-sm w-full text-center space-y-3">
+              <Loader2 className="w-8 h-8 text-amber-400 animate-spin mx-auto" />
+              <h2 className="text-sm font-black text-white">Chargement sécurisé du devis...</h2>
+              <p className="text-xs text-slate-400">
+                Vérification de votre lien unique en cours.
+              </p>
+            </div>
+          </div>
+        );
+      }
+
+      if (remoteSignError || !remoteSignData) {
+        return (
+          <div className="min-h-screen bg-slate-950 text-slate-100 flex items-center justify-center p-6">
+            <div className="glass-card p-6 rounded-3xl border border-rose-500/40 max-w-md w-full text-center space-y-3">
+              <div className="w-12 h-12 rounded-2xl bg-rose-500/20 text-rose-400 flex items-center justify-center mx-auto">
+                <AlertTriangle className="w-6 h-6" />
+              </div>
+              <h2 className="text-base font-black text-white">Devis inaccessible</h2>
+              <p className="text-xs text-slate-300 leading-relaxed">
+                {remoteSignError || 'Ce lien de devis est invalide, expiré ou introuvable.'}
+              </p>
+              <p className="text-[11px] text-slate-400">
+                Si le problème persiste, demandez à votre artisan de vous renvoyer le lien du devis.
+              </p>
+            </div>
+          </div>
+        );
+      }
+
+      return (
+        <ClientSignView
+          quote={remoteSignData.quote}
+          artisan={remoteSignData.artisan}
+          isClientMode
+          isExpired={remoteSignData.isExpired}
+          onRemoteSign={async (signatureDataUrl) => {
+            const resp = await fetch('/api/sign-quote', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                token: clientSignToken,
+                signatureData: signatureDataUrl,
+              }),
+            });
+            const payload = await resp.json().catch(() => ({}));
+            if (!resp.ok) {
+              throw new Error(
+                (payload && typeof payload.error === 'string' && payload.error) ||
+                  "Impossible d'enregistrer la signature."
+              );
+            }
+            return { signedAt: String(payload.signedAt || '') };
+          }}
+          onSignComplete={(signedQuote) => {
+            setRemoteSignData((prev) =>
+              prev ? { ...prev, quote: signedQuote } : prev
+            );
+          }}
+        />
+      );
+    }
+
+    // Mode test artisan ou démo locale (token === 'quote-sample-1')
     const signQuote =
-      quotes.find((q) => q.id === (clientSignQuoteId || currentQuote.id)) || currentQuote;
-    const isRealClientMode = Boolean(clientSignQuoteId);
+      quotes.find(
+        (q) =>
+          q.id === (clientSignToken || currentQuote.id) ||
+          (clientSignToken && q.signToken === clientSignToken)
+      ) || currentQuote;
 
     return (
       <ClientSignView
@@ -868,6 +1123,8 @@ export function App() {
               <QuickQuoteEditor
                 quote={currentQuote}
                 artisan={artisan}
+                customCatalog={customCatalog}
+                onCatalogChange={handleCatalogChange}
                 onUpdateQuote={handleUpdateCurrentQuote}
                 onOpenSignature={() => setIsSignatureOpen(true)}
                 onOpenPreview={() => setIsPDFOpen(true)}

@@ -218,6 +218,8 @@ export function createInvoiceFromQuote(params: {
   counterState?: InvoiceSequenceState | null;
   referenceDate?: Date;
   dueTerm?: InvoiceDueTerm;
+  reservedInvoiceNumber?: string;
+  reservedCounterState?: InvoiceSequenceState;
 }): CreateInvoiceResult {
   const {
     quote,
@@ -227,6 +229,8 @@ export function createInvoiceFromQuote(params: {
     counterState,
     referenceDate = new Date(),
     dueTerm = 'receipt',
+    reservedInvoiceNumber,
+    reservedCounterState,
   } = params;
 
   const options = getQuoteInvoicingOptions(quote, existingInvoices);
@@ -242,11 +246,13 @@ export function createInvoiceFromQuote(params: {
   }
 
   const isAutoEntrepreneur = Boolean(artisan.isAutoEntrepreneur);
-  const { invoiceNumber, nextCounter } = getNextInvoiceNumber(
+  const localNumbering = getNextInvoiceNumber(
     existingInvoices,
     counterState,
     referenceDate
   );
+  const invoiceNumber = reservedInvoiceNumber || localNumbering.invoiceNumber;
+  const nextCounter = reservedCounterState || localNumbering.nextCounter;
 
   const issueDate = todayISO(referenceDate);
   const serviceDate = issueDate;

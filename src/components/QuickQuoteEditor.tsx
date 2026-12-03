@@ -64,6 +64,8 @@ import confetti from 'canvas-confetti';
 interface QuickQuoteEditorProps {
   quote: Quote;
   artisan: ArtisanProfile;
+  customCatalog?: PresetCatalogItem[];
+  onCatalogChange?: (catalog: PresetCatalogItem[]) => void;
   onUpdateQuote: (updatedQuote: Quote) => void;
   onOpenSignature: () => void;
   onOpenPreview: () => void;
@@ -76,6 +78,8 @@ interface QuickQuoteEditorProps {
 export const QuickQuoteEditor: React.FC<QuickQuoteEditorProps> = ({
   quote,
   artisan,
+  customCatalog,
+  onCatalogChange,
   onUpdateQuote,
   onOpenSignature,
   onOpenPreview,
@@ -112,9 +116,10 @@ export const QuickQuoteEditor: React.FC<QuickQuoteEditorProps> = ({
     };
   }, []);
 
-  // Catalogue personnalisable avec persistance locale
+  // Catalogue personnalisable avec persistance locale + synchronisation Cloud Supabase
   const STORAGE_KEY_CATALOG = 'devis_minute_custom_catalog';
   const [catalog, setCatalog] = useState<PresetCatalogItem[]>(() => {
+    if (customCatalog && customCatalog.length > 0) return customCatalog;
     try {
       const saved = localStorage.getItem(STORAGE_KEY_CATALOG);
       if (saved) return JSON.parse(saved);
@@ -123,6 +128,13 @@ export const QuickQuoteEditor: React.FC<QuickQuoteEditorProps> = ({
     }
     return PRESET_CATALOG;
   });
+
+  // Synchronise le catalogue local dès réception du catalogue Cloud
+  useEffect(() => {
+    if (customCatalog && customCatalog.length > 0) {
+      setCatalog(customCatalog);
+    }
+  }, [customCatalog]);
 
   const [editingCatalogItem, setEditingCatalogItem] = useState<PresetCatalogItem | null>(null);
   const [isCatalogModalOpen, setIsCatalogModalOpen] = useState(false);
@@ -134,6 +146,9 @@ export const QuickQuoteEditor: React.FC<QuickQuoteEditorProps> = ({
       localStorage.setItem(STORAGE_KEY_CATALOG, JSON.stringify(newCatalog));
     } catch (e) {
       console.error(e);
+    }
+    if (onCatalogChange) {
+      onCatalogChange(newCatalog);
     }
   };
 

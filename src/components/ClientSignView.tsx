@@ -11,6 +11,8 @@ import {
   Building2,
   Check,
   Camera,
+  AlertTriangle,
+  Loader2,
 } from 'lucide-react';
 import confetti from 'canvas-confetti';
 
@@ -18,25 +20,31 @@ interface ClientSignViewProps {
   quote: Quote;
   artisan: ArtisanProfile;
   onSignComplete: (signedQuote: Quote) => void;
+  onRemoteSign?: (signatureDataUrl: string) => Promise<{ signedAt: string }>;
   onBackToApp?: () => void;
   isClientMode?: boolean;
+  isExpired?: boolean;
 }
 
 export const ClientSignView: React.FC<ClientSignViewProps> = ({
   quote,
   artisan,
   onSignComplete,
+  onRemoteSign,
   onBackToApp,
   isClientMode = false,
+  isExpired = false,
 }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [isDrawing, setIsDrawing] = useState(false);
   const [hasDrawn, setHasDrawn] = useState(false);
   const [acceptedTerms, setAcceptedTerms] = useState(false);
-  const [isSigned, setIsSigned] = useState(Boolean(quote.signatureDataUrl));
+  const [isSigned, setIsSigned] = useState(Boolean(quote.signatureDataUrl || quote.status === 'signe'));
   const [signedAt, setSignedAt] = useState<string>(quote.signedAt || '');
   const [signatureData, setSignatureData] = useState<string>(quote.signatureDataUrl || '');
   const [showPaymentOption, setShowPaymentOption] = useState(false);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [signError, setSignError] = useState<string | null>(null);
 
   const hasRooms = hasAnyRoomAssigned(quote.items);
   const groupedItems = hasRooms ? groupItemsByRoom(quote.items) : [];
@@ -119,24 +127,47 @@ export const ClientSignView: React.FC<ClientSignViewProps> = ({
     setHasDrawn(false);
   };
 
-  const handleValidateSignature = () => {
+  const handleValidateSignature = async () => {
     const canvas = canvasRef.current;
-    if (!canvas || !hasDrawn) {
-      alert('Veuillez apposer votre signature au doigt ou à la souris dans le cadre prévu.');
+    if (!canvas || !hasDrawn || !acceptedTerms || isSubmitting || isExpired) {
       return;
     }
 
+    setSignError(null);
     const dataUrl = canvas.toDataURL('image/png');
-    const nowStr = new Date().toLocaleDateString('fr-FR') + ' à ' + new Date().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
+    let finalSignedAt =
+      new Date().toLocaleDateString('fr-FR') +
+      ' à ' +
+      new Date().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
+
+    if (onRemoteSign) {
+      setIsSubmitting(true);
+      try {
+        const result = await onRemoteSign(dataUrl);
+        if (result?.signedAt) {
+          finalSignedAt = result.signedAt;
+        }
+      } catch (err) {
+        setSignError(
+          err instanceof Error
+            ? err.message
+            : "Impossible d'enregistrer votre signature. Veuillez réessayer."
+        );
+        setIsSubmitting(false);
+        return;
+      } finally {
+        setIsSubmitting(false);
+      }
+    }
 
     setSignatureData(dataUrl);
-    setSignedAt(nowStr);
+    setSignedAt(finalSignedAt);
     setIsSigned(true);
 
     const updatedQuote: Quote = {
       ...quote,
       signatureDataUrl: dataUrl,
-      signedAt: nowStr,
+      signedAt: finalSignedAt,
       status: 'signe',
     };
 
@@ -186,6 +217,13 @@ export const ClientSignView: React.FC<ClientSignViewProps> = ({
                 Signé électroniquement le {signedAt}. L'entreprise a été notifiée instantanément.
               </p>
             </div>
+          </div>
+        ) : isExpired ? (
+          <div className="bg-rose-500/15 border border-rose-500/40 p-4 rounded-2xl flex items-center gap-3 text-rose-200">
+            <AlertTriangle className="w-5 h-5 text-rose-400 shrink-0" />
+            <p className="text-xs">
+              Ce devis a expiré le <strong>{quote.validUntil}</strong> et ne peut plus être signé en ligne. Contactez <strong>{artisan.companyName}</strong> ({artisan.phone}) pour recevoir un devis actualisé.
+            </p>
           </div>
         ) : (
           <div className="bg-amber-500/10 border border-amber-500/30 p-4 rounded-2xl flex items-center gap-3 text-amber-300">
@@ -334,8 +372,15 @@ export const ClientSignView: React.FC<ClientSignViewProps> = ({
           )}
 
           {/* Zone de Signature Tactile */}
-          {!isSigned ? (
+          {!isSigned && !isExpired ? (
             <div className="space-y-4 pt-2 border-t border-slate-800">
+              {signError && (
+                <div className="p-3 bg-rose-500/15 border border-rose-500/40 rounded-xl text-xs text-rose-200 flex items-center gap-2">
+                  <AlertTriangle className="w-4 h-4 text-rose-400 shrink-0" />
+                  <span>{signError}</span>
+                </div>
+              )}
+
               <div className="flex items-center justify-between">
                 <div>
                   <h4 className="text-xs font-black text-white uppercase tracking-wider">
@@ -383,14 +428,23 @@ export const ClientSignView: React.FC<ClientSignViewProps> = ({
               <button
                 type="button"
                 onClick={handleValidateSignature}
-                disabled={!hasDrawn || !acceptedTerms}
+                disabled={!hasDrawn || !acceptedTerms || isSubmitting}
                 className="w-full py-4 bg-gradient-to-r from-emerald-500 to-emerald-600 hover:from-emerald-400 hover:to-emerald-500 text-slate-950 font-black text-sm rounded-2xl shadow-xl glow-emerald transition flex items-center justify-center gap-2 disabled:opacity-40 disabled:cursor-not-allowed"
               >
-                <Check className="w-5 h-5" />
-                <span>Valider et Signer le Devis</span>
+                {isSubmitting ? (
+                  <>
+                    <Loader2 className="w-5 h-5 animate-spin" />
+                    <span>Enregistrement sécurisé...</span>
+                  </>
+                ) : (
+                  <>
+                    <Check className="w-5 h-5" />
+                    <span>Valider et Signer le Devis</span>
+                  </>
+                )}
               </button>
             </div>
-          ) : (
+          ) : isSigned ? (
             <div className="bg-slate-950 p-4 rounded-2xl border border-slate-800 flex items-center justify-between gap-4">
               <div>
                 <p className="text-xs font-bold text-slate-300">Signature enregistrée :</p>
@@ -402,7 +456,7 @@ export const ClientSignView: React.FC<ClientSignViewProps> = ({
                 </div>
               )}
             </div>
-          )}
+          ) : null}
 
           {/* Option de Règlement d'Acompte réelle (Lien externe de l'artisan ou Virement IBAN) */}
           {showPaymentOption && (artisan.externalPaymentLink?.trim() || artisan.ribIban?.trim()) && (

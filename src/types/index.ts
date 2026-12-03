@@ -101,8 +101,10 @@ export interface Quote {
   depositPercent: number; // Ex: 30%
   depositAmountTTC: number;
   // Signature & Paiement
+  signToken?: string; // UUID unique non devinable pour le lien public ?sign=<token>
   signatureDataUrl?: string;
   signedAt?: string;
+  signerUserAgent?: string;
   paymentLink?: string;
   depositPaidMethod?: 'virement' | 'cheque' | 'especes' | 'cb_tpe';
   depositPaidAt?: string;
