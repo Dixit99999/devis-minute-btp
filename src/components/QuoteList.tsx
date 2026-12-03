@@ -7,6 +7,7 @@ import type {
   InvoicePaymentMethod,
 } from '../types';
 import { formatEuro } from '../utils/calculator';
+import { buildPublicSignUrl } from '../utils/appUrl';
 import {
   computeInvoiceKPIs,
   formatDateFR,
@@ -176,7 +177,7 @@ export const QuoteList: React.FC<QuoteListProps> = ({
   };
 
   const getQuoteSignUrl = (quote: Quote) =>
-    `${window.location.origin}/?sign=${encodeURIComponent(quote.signToken || quote.id)}`;
+    buildPublicSignUrl(quote.signToken || quote.id);
 
   const handleSendReminderSMS = (quote: Quote, e: React.MouseEvent) => {
     e.stopPropagation();

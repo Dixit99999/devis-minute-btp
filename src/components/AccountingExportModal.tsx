@@ -229,7 +229,7 @@ Nombre de pièces : ${summary.countSigned}`;
       <div className="bg-slate-900 border border-slate-700/80 rounded-2xl w-full max-w-2xl shadow-2xl overflow-hidden flex flex-col max-h-[92vh] animate-in fade-in zoom-in duration-200">
         
         {/* Header */}
-        <div className="px-5 py-4 bg-gradient-to-r from-blue-900/60 to-slate-800 border-b border-slate-700 flex items-center justify-between">
+        <div className="modal-dark-header px-5 py-4 bg-slate-900 border-b border-slate-700 flex items-center justify-between">
           <div className="flex items-center gap-3">
             <div className="w-10 h-10 rounded-xl bg-blue-500/20 border border-blue-400/30 flex items-center justify-center text-blue-400">
               <FileSpreadsheet className="w-5 h-5" />

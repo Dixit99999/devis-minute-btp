@@ -148,7 +148,7 @@ export const QuotePDFModal: React.FC<QuotePDFModalProps> = ({
       <div className="w-full max-w-4xl bg-slate-900 border border-slate-700 rounded-2xl shadow-2xl my-2 sm:my-6 flex flex-col max-h-[94vh] overflow-hidden">
         
         {/* Header Modale Mobile-First */}
-        <div className="p-3 sm:p-4 bg-slate-850 border-b border-slate-800 space-y-2.5">
+        <div className="modal-dark-header p-3 sm:p-4 bg-slate-900 border-b border-slate-800 space-y-2.5">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2">
               <FileText className="w-4 h-4 text-amber-400" />

@@ -55,7 +55,7 @@ export const SubscriptionModal: React.FC<SubscriptionModalProps> = ({
     <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-950/90 backdrop-blur-md overflow-y-auto animate-in fade-in duration-200">
       <div className="w-full max-w-md bg-slate-900 border border-slate-700 rounded-3xl shadow-2xl overflow-hidden flex flex-col my-4">
         {/* Header */}
-        <div className="p-5 bg-gradient-to-r from-amber-500/20 via-slate-900 to-slate-900 border-b border-slate-800 flex items-center justify-between">
+        <div className="modal-dark-header p-5 bg-slate-900 border-b border-slate-800 flex items-center justify-between">
           <div className="flex items-center gap-2.5">
             <div className="p-2 bg-amber-500 rounded-xl text-slate-950 shadow glow-amber">
               <Zap className="w-5 h-5 fill-current" />

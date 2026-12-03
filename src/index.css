@@ -84,18 +84,24 @@
 
 /* Préservation explicite des en-têtes bleu nuit (texte blanc toujours lisible) */
 .theme-light .modal-dark-header {
+  background-image: none !important;
   background-color: #0f172a !important;
   color: #ffffff !important;
 }
 .theme-light .modal-dark-header h1,
 .theme-light .modal-dark-header h2,
 .theme-light .modal-dark-header h3,
+.theme-light .modal-dark-header h4,
 .theme-light .modal-dark-header .text-white {
   color: #ffffff !important;
 }
+.theme-light .modal-dark-header .text-slate-200,
 .theme-light .modal-dark-header .text-slate-300,
 .theme-light .modal-dark-header .text-slate-400 {
   color: #cbd5e1 !important;
+}
+.theme-light .modal-dark-header button:hover {
+  color: #ffffff !important;
 }
 
 .theme-light *:not(button *).text-slate-100,

@@ -1,6 +1,17 @@
 import React, { useState } from 'react';
 import { supabase, isSupabaseConfigured } from '../lib/supabase';
-import { X, Mail, Lock, CheckCircle2, ShieldCheck, Sparkles, ArrowLeft, KeyRound } from 'lucide-react';
+import { getPublicAppUrl } from '../utils/appUrl';
+import {
+  X,
+  Mail,
+  Lock,
+  CheckCircle2,
+  ShieldCheck,
+  Sparkles,
+  ArrowLeft,
+  KeyRound,
+  AlertTriangle,
+} from 'lucide-react';
 
 export type AuthModalMode = 'login' | 'signup' | 'forgot' | 'update_password';
 
@@ -40,6 +51,35 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     setMessage(null);
   };
 
+  const formatAuthError = (rawMessage: string): string => {
+    const lower = rawMessage.toLowerCase();
+
+    if (lower.includes('email not confirmed')) {
+      return "Votre adresse email n'est pas encore confirmée. Vérifiez vos spams ou cliquez sur le lien reçu.";
+    }
+    if (
+      lower.includes('user already registered') ||
+      lower.includes('already been registered') ||
+      lower.includes('already exists')
+    ) {
+      return 'Un compte existe déjà avec cette adresse email. Essayez de vous connecter ou réinitialisez votre mot de passe.';
+    }
+    if (lower.includes('invalid login credentials')) {
+      return 'Email ou mot de passe incorrect.';
+    }
+    if (lower.includes('password should be at least')) {
+      return 'Le mot de passe doit contenir au moins 6 caractères.';
+    }
+    if (lower.includes('rate limit') || lower.includes('too many requests')) {
+      return 'Trop de tentatives. Patientez quelques instants avant de réessayer.';
+    }
+    if (lower.includes('failed to fetch') || lower.includes('network')) {
+      return 'Connexion au serveur impossible. Vérifiez votre connexion internet et réessayez.';
+    }
+
+    return rawMessage || "Une erreur est survenue lors de l'authentification.";
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setIsLoading(true);
@@ -55,13 +95,13 @@ export const AuthModal: React.FC<AuthModalProps> = ({
 
         if (!isSupabaseConfigured || !supabase) {
           setMessage({
-            type: 'success',
-            text: 'Mode démo : un lien de réinitialisation aurait été envoyé à cette adresse.',
+            type: 'error',
+            text: "Mode local / démo actif (clés Supabase absentes) : l'envoi d'email de réinitialisation n'est pas disponible.",
           });
           return;
         }
 
-        const redirectTo = `${window.location.origin}/?reset=1`;
+        const redirectTo = `${getPublicAppUrl()}/?reset=1`;
         const { error } = await supabase.auth.resetPasswordForEmail(cleanEmail, {
           redirectTo,
         });
@@ -69,7 +109,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
 
         setMessage({
           type: 'success',
-          text: 'Email envoyé ! Cliquez sur le lien reçu dans votre boîte mail (vérifiez aussi vos indésirables) pour choisir un nouveau mot de passe.',
+          text: 'Email envoyé ! Cliquez sur le lien reçu dans votre boîte mail (vérifiez aussi vos spams) pour choisir un nouveau mot de passe.',
         });
         return;
       }
@@ -85,10 +125,9 @@ export const AuthModal: React.FC<AuthModalProps> = ({
 
         if (!isSupabaseConfigured || !supabase) {
           setMessage({
-            type: 'success',
-            text: 'Mot de passe mis à jour !',
+            type: 'error',
+            text: 'Mode local / démo actif : impossible de modifier un mot de passe sans serveur Supabase.',
           });
-          setTimeout(() => onClose(), 800);
           return;
         }
 
@@ -110,40 +149,61 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         return;
       }
 
-      // 3. Mode local de démonstration sans Supabase configuré
+      // 3. Mode local / démo transparent (sans Supabase configuré)
       if (!isSupabaseConfigured || !supabase) {
+        setMessage({
+          type: 'success',
+          text: 'Mode local / démo activé : vos données restent uniquement sur cet appareil (aucune synchro Cloud).',
+        });
         setTimeout(() => {
-          setIsLoading(false);
-          setMessage({
-            type: 'success',
-            text: 'Compte activé en local ! Vos données sont sécurisées.',
-          });
-          setTimeout(() => {
-            onAuthSuccess(email);
-            onClose();
-          }, 800);
-        }, 500);
+          onAuthSuccess(email.trim().toLowerCase());
+          onClose();
+        }, 900);
         return;
       }
 
-      // 4. Inscription ou Connexion classique
+      // 4. Inscription ou Connexion Supabase Auth réelle
+      const cleanEmail = email.trim().toLowerCase();
+
       if (mode === 'signup') {
-        const { error } = await supabase.auth.signUp({
-          email: email.trim().toLowerCase(),
+        const { data, error } = await supabase.auth.signUp({
+          email: cleanEmail,
           password,
+          options: {
+            emailRedirectTo: getPublicAppUrl(),
+          },
         });
         if (error) throw error;
+
+        // Détection explicite d'un compte déjà existant (Supabase renvoie identities: [])
+        if (data?.user && Array.isArray(data.user.identities) && data.user.identities.length === 0) {
+          setMessage({
+            type: 'error',
+            text: 'Un compte existe déjà avec cette adresse email. Essayez de vous connecter ou réinitialisez votre mot de passe.',
+          });
+          return;
+        }
+
+        // Si confirmation email activée côté Supabase (pas de session immédiate)
+        if (data?.user && !data.session) {
+          setMessage({
+            type: 'success',
+            text: 'Compte créé ! Vérifiez votre boîte mail (et vos spams) puis cliquez sur le lien de confirmation avant de vous connecter.',
+          });
+          return;
+        }
+
         setMessage({
           type: 'success',
           text: 'Compte créé avec succès ! Vous êtes connecté.',
         });
         setTimeout(() => {
-          onAuthSuccess(email.trim().toLowerCase());
+          onAuthSuccess(cleanEmail);
           onClose();
         }, 800);
       } else {
         const { error } = await supabase.auth.signInWithPassword({
-          email: email.trim().toLowerCase(),
+          email: cleanEmail,
           password,
         });
         if (error) throw error;
@@ -152,18 +212,18 @@ export const AuthModal: React.FC<AuthModalProps> = ({
           text: 'Ravi de vous revoir ! Connexion réussie.',
         });
         setTimeout(() => {
-          onAuthSuccess(email.trim().toLowerCase());
+          onAuthSuccess(cleanEmail);
           onClose();
         }, 800);
       }
-    } catch (err: any) {
-      const rawMsg = String(err?.message || '');
-      const friendlyMsg = rawMsg.toLowerCase().includes('invalid login credentials')
-        ? 'Email ou mot de passe incorrect.'
-        : rawMsg || "Une erreur est survenue lors de l'authentification.";
+    } catch (err: unknown) {
+      const rawMsg =
+        err && typeof err === 'object' && 'message' in err
+          ? String((err as { message?: unknown }).message || '')
+          : '';
       setMessage({
         type: 'error',
-        text: friendlyMsg,
+        text: formatAuthError(rawMsg),
       });
     } finally {
       setIsLoading(false);
@@ -179,19 +239,20 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       ? 'Nouveau mot de passe'
       : 'Connexion Espace Pro';
 
-  const headerSubtitle =
-    mode === 'forgot'
-      ? 'Récupération sécurisée par email'
-      : mode === 'update_password'
-      ? 'Choisissez votre nouveau mot de passe'
-      : 'Synchronisation Cloud sécurisée';
+  const headerSubtitle = !isSupabaseConfigured
+    ? 'Mode local / démo (sans synchro Cloud)'
+    : mode === 'forgot'
+    ? 'Récupération sécurisée par email'
+    : mode === 'update_password'
+    ? 'Choisissez votre nouveau mot de passe'
+    : 'Synchronisation Cloud sécurisée';
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-950/90 backdrop-blur-md animate-in fade-in duration-200">
       <div className="w-full max-w-sm bg-slate-900 border border-slate-700 rounded-3xl shadow-2xl overflow-hidden flex flex-col">
-        {/* Header */}
-        <div className="p-5 bg-gradient-to-r from-slate-900 via-slate-850 to-slate-900 border-b border-slate-800 flex items-center justify-between">
-          <div className="flex items-center gap-2">
+        {/* Header (Contraste blanc protégé via .modal-dark-header) */}
+        <div className="modal-dark-header p-5 bg-slate-900 border-b border-slate-800 flex items-center justify-between">
+          <div className="flex items-center gap-2.5">
             <div className="p-2 bg-amber-500/20 text-amber-400 rounded-xl">
               {mode === 'forgot' || mode === 'update_password' ? (
                 <KeyRound className="w-5 h-5" />
@@ -201,12 +262,13 @@ export const AuthModal: React.FC<AuthModalProps> = ({
             </div>
             <div>
               <h3 className="font-bold text-white text-sm">{headerTitle}</h3>
-              <p className="text-[10px] text-slate-400">{headerSubtitle}</p>
+              <p className="text-[10px] text-slate-300">{headerSubtitle}</p>
             </div>
           </div>
           <button
+            type="button"
             onClick={onClose}
-            className="p-1.5 text-slate-400 hover:text-white rounded-lg hover:bg-slate-800 transition"
+            className="p-1.5 text-slate-300 hover:text-white rounded-lg hover:bg-slate-800 transition"
           >
             <X className="w-4 h-4" />
           </button>
@@ -214,7 +276,19 @@ export const AuthModal: React.FC<AuthModalProps> = ({
 
         {/* Content */}
         <div className="p-5 space-y-4">
-          {mode === 'signup' && (
+          {/* Avertissement transparent si l'application tourne en mode local / démo */}
+          {!isSupabaseConfigured && (
+            <div className="p-3 bg-amber-500/15 border border-amber-500/40 rounded-xl text-xs text-amber-300 flex items-start gap-2 leading-relaxed">
+              <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
+              <span>
+                <strong>Mode local / démo :</strong> les clés Supabase ne sont pas configurées sur
+                cet environnement. Vos données sont stockées uniquement sur cet appareil (pas de
+                synchronisation Cloud).
+              </span>
+            </div>
+          )}
+
+          {mode === 'signup' && isSupabaseConfigured && (
             <div className="p-3 bg-amber-500/10 border border-amber-500/30 rounded-xl text-xs text-amber-300 flex items-center gap-2">
               <Sparkles className="w-4 h-4 text-amber-400 shrink-0" />
               <span>
@@ -225,7 +299,8 @@ export const AuthModal: React.FC<AuthModalProps> = ({
 
           {mode === 'forgot' && !message && (
             <p className="text-xs text-slate-300 leading-relaxed">
-              Saisissez l'adresse email de votre compte : nous vous envoyons immédiatement un lien sécurisé pour réinitialiser votre mot de passe.
+              Saisissez l'adresse email de votre compte : nous vous envoyons immédiatement un lien
+              sécurisé pour réinitialiser votre mot de passe.
             </p>
           )}
 
@@ -237,7 +312,11 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                   : 'bg-rose-500/10 border border-rose-500/30 text-rose-300'
               }`}
             >
-              {message.type === 'success' && <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />}
+              {message.type === 'success' ? (
+                <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />
+              ) : (
+                <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+              )}
               <span>{message.text}</span>
             </div>
           )}
@@ -340,7 +419,9 @@ export const AuthModal: React.FC<AuthModalProps> = ({
               {isLoading
                 ? 'Chargement...'
                 : mode === 'signup'
-                ? 'Démarrer mon essai 14 jours'
+                ? !isSupabaseConfigured
+                  ? 'Continuer en mode local'
+                  : 'Démarrer mon essai 14 jours'
                 : mode === 'forgot'
                 ? 'Envoyer le lien de réinitialisation'
                 : mode === 'update_password'

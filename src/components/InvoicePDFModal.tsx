@@ -169,12 +169,28 @@ export const InvoicePDFModal: React.FC<InvoicePDFModalProps> = ({
     window.open(`sms:${invoice.client.phone || ''}?body=${text}`, '_blank');
   };
 
+  const handleShareGmail = () => {
+    const to = encodeURIComponent((invoice.client.email || '').trim());
+    const su = encodeURIComponent(
+      `${docTitle} n° ${invoice.invoiceNumber} — ${artisan.companyName}`
+    );
+    const body = encodeURIComponent(buildShareMessage());
+    window.open(
+      `https://mail.google.com/mail/?view=cm&fs=1&to=${to}&su=${su}&body=${body}`,
+      '_blank',
+      'noopener,noreferrer'
+    );
+  };
+
   const handleShareEmail = () => {
     const subject = encodeURIComponent(
       `${docTitle} n° ${invoice.invoiceNumber} — ${artisan.companyName}`
     );
     const body = encodeURIComponent(buildShareMessage());
-    window.open(`mailto:${invoice.client.email || ''}?subject=${subject}&body=${body}`, '_blank');
+    window.open(
+      `mailto:${(invoice.client.email || '').trim()}?subject=${subject}&body=${body}`,
+      '_blank'
+    );
   };
 
   const handleConfirmPaid = () => {
@@ -274,11 +290,22 @@ export const InvoicePDFModal: React.FC<InvoicePDFModalProps> = ({
 
             <button
               type="button"
-              onClick={handleShareEmail}
-              className="py-2 px-3 bg-slate-700 hover:bg-slate-600 text-white rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition shadow"
+              onClick={handleShareGmail}
+              className="py-2 px-3 bg-rose-600 hover:bg-rose-500 text-white rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition shadow"
+              title="Envoyer via Gmail dans un nouvel onglet"
             >
               <Mail className="w-3.5 h-3.5" />
-              Email
+              Gmail
+            </button>
+
+            <button
+              type="button"
+              onClick={handleShareEmail}
+              className="py-2 px-3 bg-slate-700 hover:bg-slate-600 text-white rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition shadow"
+              title="Ouvrir votre messagerie par défaut (Apple Mail, Outlook, mobile)"
+            >
+              <Mail className="w-3.5 h-3.5" />
+              Autre Mail
             </button>
           </div>
 
